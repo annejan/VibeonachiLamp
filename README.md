@@ -82,7 +82,9 @@ pio run -e esp32 -t upload
 
 Only the `esp32` environment builds the current firmware. The
 `nanoatmega328` and `d1mini` environments are from an earlier version.
-Tested with platform `espressif32@6.11.0`.
+The `esp32` environment is pinned to `platformio/espressif32` 6.x. Without
+the pin, PlatformIO picks the highest installed version, which can be a
+pioarduino release that this project does not build with.
 
 Textures, after changing `world_day.png` or `world_night.png`:
 
