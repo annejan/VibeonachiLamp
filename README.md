@@ -56,8 +56,12 @@ on the inside of the shell.
 
 Consecutive holes are about 137.5° apart around the axis, so a data wire can
 be up to about 1.9 × the inner radius long near the equator. That is no
-problem for WS2812B, because each LED regenerates the signal. `wiring.py`
-shows the wire lengths.
+problem for WS2812B, because each LED regenerates the signal.
+
+`wiring.py` draws the data chains and prints wire lengths and frame time
+per chain. It shows the split version (two chains) by default; set
+`chains_mode` to `"all"` for one chain. `python wiring.py out.png` saves the
+plot instead of opening a window.
 
 Only the power wiring is laid out for short runs; see below.
 
