@@ -17,7 +17,7 @@ magnet_clearance_x10 = 1;    // [0:10]
 magnet_count = 8;            // [2:16]
 
 /* [Debug numbers] */
-show_numbers = false;        // [true:false]
+show_numbers = true;        // [true:false]
 number_size = 4;
 number_depth = 1.0;
 number_offset = 0.01;
