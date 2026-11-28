@@ -4,8 +4,10 @@ from PIL import Image
 import math
 import sys
 
+from globe import fibonacci_points, scad_params, to_engine_frame
+
 # ===================== CONFIG =====================
-NUM_LEDS = 1337
+NUM_LEDS = scad_params()["hole_count"]   # from BolDing.scad
 SCREEN = 1000
 POINT_SIZE = 8
 
@@ -19,17 +21,9 @@ MOUSE_SENSITIVITY = 0.002  # For mouse world rotation
 # =================================================
 
 # ---------- Fibonacci sphere ----------
-# Same points and order as BolDing.scad and src/led_engine.c (y up):
-# engine (x, y, z) = scad (x, z, -y).
+# Same points and order as BolDing.scad, in the y-up frame of led_engine.c.
 def fibonacci_sphere(n):
-    pts = np.zeros((n, 3), dtype=np.float32)
-    golden = (1 + math.sqrt(5)) / 2
-    for i in range(n):
-        y = 1 - 2 * (i + 0.5) / n
-        r = math.sqrt(max(0, 1 - y * y))
-        phi = 2 * math.pi * i / golden
-        pts[i] = (math.cos(phi) * r, y, -math.sin(phi) * r)
-    return pts
+    return to_engine_frame(fibonacci_points(n)).astype(np.float32)
 
 # ---------- Sun position (same model as led_sun_position) ----------
 def sun_position(yday, utc_hours):

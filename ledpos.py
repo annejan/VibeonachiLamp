@@ -1,31 +1,14 @@
-import math
 import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
 
-# Parameters (match SCAD)
-diameter = 200
-thickness = 2.5
-hole_count = 400
+from globe import fibonacci_points, scad_params
 
-R = diameter / 2
-r_inner = R - thickness
-golden = (1 + math.sqrt(5)) / 2
+# Parameters from BolDing.scad
+params = scad_params()
+hole_count = params["hole_count"]
+r_inner = params["r_inner"]
 
-# Generate Fibonacci points
-points = []
-indices = []
-
-for i in range(hole_count):
-    z = 1 - 2 * (i + 0.5) / hole_count
-    theta = math.acos(z)
-    phi = 2 * math.pi * i / golden
-
-    x = r_inner * math.sin(theta) * math.cos(phi)
-    y = r_inner * math.sin(theta) * math.sin(phi)
-    zc = r_inner * math.cos(theta)
-
-    points.append((x, y, zc))
-    indices.append(i)
+points = [tuple(p) for p in fibonacci_points(hole_count, r_inner)]
+indices = list(range(hole_count))
 
 xs, ys, zs = zip(*points)
 

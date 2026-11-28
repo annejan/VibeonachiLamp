@@ -2,12 +2,13 @@ import math
 import numpy as np
 import matplotlib.pyplot as plt
 
+from globe import fibonacci_points, north_indices, scad_params, south_indices
+
 # =====================================================
 # Parameters
 # =====================================================
-diameter = 350
-thickness = 8
-led_count = 1337
+params = scad_params()   # from BolDing.scad
+led_count = params["hole_count"]
 
 hemisphere = "north"       # LEDs 0–199
 SEG_SAMPLES = 40           # sampling along wires
@@ -18,34 +19,20 @@ SAFETY_MARGIN = 2.5        # mm
 # =====================================================
 # Derived
 # =====================================================
-R = diameter / 2
-r_inner = R - thickness
-golden = (1 + math.sqrt(5)) / 2
+r_inner = params["r_inner"]
 
 # =====================================================
 # Generate Fibonacci points
 # =====================================================
-points = []
-for i in range(led_count):
-    z = 1 - 2 * (i + 0.5) / led_count
-    theta = math.acos(z)
-    phi = 2 * math.pi * i / golden
-
-    x = r_inner * math.sin(theta) * math.cos(phi)
-    y = r_inner * math.sin(theta) * math.sin(phi)
-    zc = r_inner * math.cos(theta)
-
-    points.append(np.array([x, y, zc]))
-
-points = np.array(points)
+points = fibonacci_points(led_count, r_inner)
 
 # =====================================================
 # Data path
 # =====================================================
 if hemisphere == "north":
-    data_path = list(range(0, led_count // 2))
+    data_path = north_indices(led_count)
 else:
-    data_path = list(range(led_count // 2, led_count))
+    data_path = south_indices(led_count)
 
 # =====================================================
 # Sample all data wires

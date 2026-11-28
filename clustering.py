@@ -1,29 +1,16 @@
-import math
+from globe import fibonacci_points, north_indices, scad_params, south_indices
 
-# Parameters
-diameter = 200
-thickness = 2.5
-hole_count = 300
+# Parameters from BolDing.scad
+params = scad_params()
+hole_count = params["hole_count"]
+r_inner = params["r_inner"]
 cluster_size = 40   # LEDs per power injectie
 
-R = diameter / 2
-r_inner = R - thickness
-golden = (1 + math.sqrt(5)) / 2
+points = fibonacci_points(hole_count, r_inner)
 
-# Generate Fibonacci points
-points = []
-for i in range(hole_count):
-    z = 1 - 2 * (i + 0.5) / hole_count
-    theta = math.acos(z)
-    phi = 2 * math.pi * i / golden
-    x = r_inner * math.sin(theta) * math.cos(phi)
-    y = r_inner * math.sin(theta) * math.sin(phi)
-    zc = r_inner * math.cos(theta)
-    points.append((x, y, zc))
-
-# Split hemispheres
-top_leds = [(i, p) for i, p in enumerate(points) if p[2] >= 0]
-bottom_leds = [(i, p) for i, p in enumerate(points) if p[2] < 0]
+# Split hemispheres along the data chains
+top_leds = [(i, points[i]) for i in north_indices(hole_count)]
+bottom_leds = [(i, points[i]) for i in south_indices(hole_count)]
 
 def power_clusters(leds, cluster_size):
     clusters = []

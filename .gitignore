@@ -3,3 +3,5 @@ venv
 *.stl
 *.csv
 build
+lib/*.so
+__pycache__

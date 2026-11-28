@@ -33,6 +33,7 @@ you roll the ball, the map stays in place relative to the room.
 | `test/host/` | Host tests for the renderer |
 | `viewer.py` | Desktop preview that runs the C renderer |
 | `bol_sim.py` | Pure-Python simulator |
+| `globe.py` | Shared geometry for the Python scripts: reads the shell parameters from `BolDing.scad` |
 | `wiring.py`, `harknes.py`, `power.py`, `space.py`, `clustering.py`, `ledpos.py` | Design scripts for data wiring, power injection and free space inside |
 
 ## Hardware
@@ -40,7 +41,7 @@ you roll the ball, the map stays in place relative to the room.
 | Part | Connection |
 |---|---|
 | ESP32 dev board (`esp32dev`) | |
-| WS2812B LEDs, GRB | data on GPIO 5 |
+| WS2812B LEDs, GRB | data on GPIO 5 (optional second chain on GPIO 18) |
 | BNO055, I2C address `0x28` | SDA GPIO 21, SCL GPIO 22 |
 | Setup button | GPIO 0 (the BOOT button on most boards) |
 | Magnets, 4 × 4 mm, 8 pieces | pockets on the equator of the shell |
@@ -60,6 +61,16 @@ shows the wire lengths.
 
 Only the power wiring is laid out for short runs; see below.
 
+One chain through all LEDs is the default. WS2812B needs about 30 µs per
+LED, so one chain of 400 LEDs takes 12 ms per frame, and 1337 LEDs take
+40 ms. To halve that, wire two chains: the north chain from LED 0 to the
+equator, and the south chain from LED `NUM_LEDS / 2` to the south pole.
+Enable `LED_PIN_SOUTH` in `src/main.cpp`. Both chains are then sent at the
+same time. With an odd LED count, the middle LED sits exactly on the equator,
+on the split line of the shell, and belongs to the south chain.
+
+The firmware prints the frame rate on the serial port every 10 seconds.
+
 ### Power
 
 At full white a WS2812B draws about 60 mA, so 400 LEDs can draw 24 A at 5 V.
@@ -77,6 +88,10 @@ Change these values together:
 
 The firmware is set to 400 LEDs, which matches the printed shell. The SCAD
 file is set to 1337, the next design.
+
+The Python scripts read `diameter`, `thickness_x10` and `hole_count` from
+`BolDing.scad` through `globe.py`, so they always describe the shell in the
+SCAD file.
 
 ## Building
 
@@ -116,12 +131,16 @@ At power-on the globe connects to the stored WiFi network and sets its clock
 over NTP. Without WiFi it uses the time of the last NTP sync. That time is
 stale, because the ESP32 clock stops when the power is off.
 
-The orientation of the ball at power-on is the reference position.
+The orientation of the ball at power-on is the reference position. If the
+BNO055 is not detected, the globe still runs, but the map stays fixed to the
+ball instead of to the room. The serial port shows a warning.
 
 ### Setup mode
 
 1. Hold the BOOT button and switch on the globe.
-2. Connect to the WiFi network `EarthGlobe-Setup`. It has no password.
+2. Connect to the WiFi network `EarthGlobe-Setup` with the password
+   `vibeonachi`. Change `SETUP_AP_PASS` in `src/main.cpp` to use your own
+   password (at least 8 characters).
 3. Open `http://192.168.4.1`.
 
 On the setup page you can:

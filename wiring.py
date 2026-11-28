@@ -1,13 +1,13 @@
-import math
 import numpy as np
 import matplotlib.pyplot as plt
+
+from globe import fibonacci_points, north_indices, scad_params, south_indices
 
 # =====================================================
 # Parameters
 # =====================================================
-diameter = 350
-thickness = 8
-hole_count = 1337
+params = scad_params()   # from BolDing.scad
+hole_count = params["hole_count"]
 
 wiring_mode = "fibonacci"   # "fibonacci" or "nearest"
 hemisphere = "north"        # "north" or "south"
@@ -15,34 +15,20 @@ hemisphere = "north"        # "north" or "south"
 # =====================================================
 # Derived values
 # =====================================================
-R = diameter / 2
-r_inner = R - thickness
-golden = (1 + math.sqrt(5)) / 2
+r_inner = params["r_inner"]
 
 # =====================================================
 # Generate Fibonacci points
 # =====================================================
-points = []
-for i in range(hole_count):
-    z = 1 - 2 * (i + 0.5) / hole_count
-    theta = math.acos(z)
-    phi = 2 * math.pi * i / golden
-
-    x = r_inner * math.sin(theta) * math.cos(phi)
-    y = r_inner * math.sin(theta) * math.sin(phi)
-    zc = r_inner * math.cos(theta)
-
-    points.append(np.array([x, y, zc]))
-
-points = np.array(points)
+points = fibonacci_points(hole_count, r_inner)
 
 # =====================================================
 # Select hemisphere
 # =====================================================
 if hemisphere == "north":
-    hemi_indices = [i for i, p in enumerate(points) if p[2] >= 0]
+    hemi_indices = north_indices(hole_count)
 else:
-    hemi_indices = [i for i, p in enumerate(points) if p[2] <= 0]
+    hemi_indices = south_indices(hole_count)
 
 hemi_points = {i: points[i] for i in hemi_indices}
 

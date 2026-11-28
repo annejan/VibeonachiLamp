@@ -2,21 +2,20 @@ import math
 import numpy as np
 import matplotlib.pyplot as plt
 
+from globe import fibonacci_points, north_indices, scad_params, south_indices
+
 # =====================================================
 # Parameters
 # =====================================================
-N = 400
-r_inner = 81.0
-golden = (1 + math.sqrt(5)) / 2
+params = scad_params()
+N = params["hole_count"]
+r_inner = params["r_inner"]
+ZONE_SIZE = 40   # LEDs per power injection
 
-# north hemisphere
-zones = [
-    range(0, 40),
-    range(40, 80),
-    range(80, 120),
-    range(120, 160),
-    range(160, 200),
-]
+# north hemisphere, in zones of ZONE_SIZE along the data chain
+north = north_indices(N)
+zones = [range(a, min(a + ZONE_SIZE, len(north)))
+         for a in range(0, len(north), ZONE_SIZE)]
 
 # =====================================================
 # Helpers
@@ -44,21 +43,8 @@ def arc_points(a, b, r, steps=20):
 # =====================================================
 # Generate LED points
 # =====================================================
-points = []
-
-for i in range(N):
-    z = 1 - 2 * (i + 0.5) / N
-    theta = math.acos(z)
-    phi = 2 * math.pi * i / golden
-
-    x = r_inner * math.sin(theta) * math.cos(phi)
-    y = r_inner * math.sin(theta) * math.sin(phi)
-    zc = r_inner * math.cos(theta)
-
-    points.append(np.array([x, y, zc]))
-
-points = np.array(points)
-north_pts = {i: unit(points[i]) * r_inner for i in range(0, 200)}
+points = fibonacci_points(N, r_inner)
+north_pts = {i: unit(points[i]) * r_inner for i in north}
 
 # =====================================================
 # Phase 1: choose injectiepunt per zone (medoid)
@@ -118,11 +104,12 @@ for inj, leds in inject_points.items():
 fig = plt.figure(figsize=(10, 10))
 ax = fig.add_subplot(111, projection="3d")
 
-pts = np.array([north_pts[i] for i in range(0, 200)])
+pts = np.array([north_pts[i] for i in north])
 ax.scatter(pts[:, 0], pts[:, 1], pts[:, 2],
            color="black", s=6, alpha=0.4)
 
-colors = ["red", "green", "blue", "purple", "orange"]
+palette = ["red", "green", "blue", "purple", "orange"]
+colors = [palette[k % len(palette)] for k in range(len(trees))]
 
 for (inj, edges), color in zip(trees.items(), colors):
     for a, b, _ in edges:
@@ -146,7 +133,7 @@ ax.set_box_aspect([1, 1, 1])
 ax.view_init(elev=20, azim=35)
 
 # --- zuidelijke hemisfeer als context ---
-south_pts = [unit(points[i]) * r_inner for i in range(200, 400)]
+south_pts = [unit(points[i]) * r_inner for i in south_indices(N)]
 south_pts = np.array(south_pts)
 
 ax.scatter(
