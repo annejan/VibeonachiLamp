@@ -17,7 +17,7 @@ NIGHT_TEX_SIZE = (256, 128)
 AXIAL_TILT = math.radians(23.44)
 TIME_SCALE = 24000.0
 VIEW_ROT_SPEED = 2.0  # For keyboard view rotation
-MOUSE_SENSITIVITY = 0.002  # For mouse world rotation
+MOUSE_SENSITIVITY = 0.01   # For mouse-drag world rotation
 # =================================================
 
 # ---------- Fibonacci sphere ----------
@@ -118,9 +118,7 @@ tex_night = load_tex("world_night.png", NIGHT_TEX_SIZE)
 
 points = fibonacci_sphere(NUM_LEDS)
 
-# Keyboard = view quaternion (q_cam) - NOW SWAPPED
-pygame.event.set_grab(True)
-pygame.mouse.set_visible(False)
+# Keyboard = view quaternion (q_cam), mouse drag = world rotation
 q_cam = np.array([1, 0, 0, 0], dtype=np.float32)
 
 # Mouse = world rotation quaternion (q_world) - NOW SWAPPED  
@@ -136,11 +134,13 @@ while running:
     for e in pygame.event.get():
         if e.type == pygame.QUIT:
             running = False
-        if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+        if e.type == pygame.KEYDOWN and e.key in (pygame.K_ESCAPE, pygame.K_q):
             running = False
 
     # ---------- SWAPPED: Mouse → World Rotation (globe spins) ----------
     dx, dy = pygame.mouse.get_rel()
+    if not pygame.mouse.get_pressed()[0]:   # only while dragging
+        dx = dy = 0
     if dx != 0:
         delta_yaw = quat_axis([0, 1, 0], -dx * MOUSE_SENSITIVITY)
         q_world = quat_mul(delta_yaw, q_world)

@@ -3,10 +3,18 @@ CC      ?= cc
 CFLAGS  ?= -O2 -Wall -Wextra
 INCS    := -Isrc -Igenerated
 
+# Override the LED count for host builds: make lib NUM_LEDS=1337
+ifdef NUM_LEDS
+CFLAGS  += -DNUM_LEDS=$(NUM_LEDS)
+endif
+
 .PHONY: lib test clean
 
 # Shared library for viewer.py
 lib: lib/led_engine.so
+
+# Always rebuild: NUM_LEDS may differ from the last build.
+.PHONY: lib/led_engine.so
 
 lib/led_engine.so: src/led_engine.c src/led_engine.h src/globe_config.h
 	$(CC) $(CFLAGS) $(INCS) -shared -fPIC $< -o $@ -lm

@@ -1,5 +1,12 @@
-import ctypes, pygame, numpy as np, math
+# Desktop preview of the C renderer.
+# Drag with the left mouse button to turn the ball: the map stays put, as
+# with the IMU. Left/right arrows walk the camera around the globe.
+# Esc or Q quits.
+# Usage: python viewer.py [--snapshot out.png]   (saves a frame after 3 s)
+import ctypes, pygame, numpy as np, math, sys, datetime
 from PIL import Image
+
+SNAPSHOT=sys.argv[sys.argv.index("--snapshot")+1] if "--snapshot" in sys.argv else None
 
 SCREEN=800
 HOURS_PER_SECOND=2.0   # simulated time speed
@@ -11,6 +18,7 @@ lib.led_position.argtypes=[ctypes.c_int,ctypes.POINTER(ctypes.c_float)]
 lib.led_sun_position.argtypes=[ctypes.c_int,ctypes.c_float,
                                ctypes.POINTER(ctypes.c_float),ctypes.POINTER(ctypes.c_float)]
 NUM_LEDS=lib.led_count()
+DOT=max(3,round(8*math.sqrt(400/NUM_LEDS)))   # dot radius, 8 px at 400 LEDs
 lib.led_set_textures.argtypes=[ctypes.POINTER(ctypes.c_uint8),ctypes.c_int,ctypes.c_int,
                                ctypes.POINTER(ctypes.c_uint8),ctypes.c_int,ctypes.c_int]
 lib.led_render_quat.argtypes=[ctypes.c_float]*6+[ctypes.POINTER(ctypes.c_uint8)]
@@ -32,6 +40,10 @@ lib.led_set_textures(
 
 
 rgb=np.zeros(NUM_LEDS*3,dtype=np.uint8)
+
+# LED PWM values are linear light; screen pixels are gamma encoded. Encode
+# for the screen, so a dim LED value does not look nearly black.
+GAMMA=(255*(np.arange(256)/255)**(1/2.2)).astype(np.uint8)
 
 # ---------- quaternion helpers ----------
 def q_axis(a,ang):
@@ -58,9 +70,13 @@ pts=led_positions(NUM_LEDS)
 
 pygame.init()
 screen=pygame.display.set_mode((SCREEN,SCREEN))
-pygame.event.set_grab(True)
-pygame.mouse.set_visible(False)
 clock=pygame.time.Clock()
+elapsed=0.0
+
+# The engine keeps the sunlit side facing room +X. Start the camera 60
+# degrees round from +Z towards +X, so the window shows the day side and
+# the terminator.
+cam_az=math.radians(60)
 
 q=np.array([1,0,0,0],np.float32)
 yday,hours=171,12.0   # June solstice, noon UTC
@@ -81,11 +97,19 @@ while True:
     lib.led_sun_position(yday,hours,ctypes.byref(sun_lat),ctypes.byref(sun_lon))
 
     for e in pygame.event.get():
-        if e.type==pygame.QUIT: quit()
+        if e.type==pygame.QUIT: sys.exit()
+        if e.type==pygame.KEYDOWN and e.key in (pygame.K_ESCAPE,pygame.K_q): sys.exit()
 
+    # turn the ball while the left button is held
     dx,dy=pygame.mouse.get_rel()
-    q=qmul(q_axis([0,1,0],-dx*0.002),q)
-    q=qmul(q_axis([1,0,0],-dy*0.002),q)
+    if pygame.mouse.get_pressed()[0]:
+        q=qmul(q_axis([0,1,0],dx*0.01),q)
+        q=qmul(q_axis([1,0,0],dy*0.01),q)
+        q/=np.linalg.norm(q)
+
+    keys=pygame.key.get_pressed()
+    if keys[pygame.K_LEFT]:  cam_az-=1.5*dt
+    if keys[pygame.K_RIGHT]: cam_az+=1.5*dt
 
     lib.led_render_quat(
         ctypes.c_float(q[0]), ctypes.c_float(q[1]),
@@ -96,11 +120,26 @@ while True:
 
 
     # draw the ball as it sits in the room, front half only
-    view=rotate(q,pts)
+    room=rotate(q,pts)
+    # camera: turn the room about y so room direction cam_az faces the viewer
+    c,s_=math.cos(cam_az),math.sin(cam_az)
+    view=np.column_stack([c*room[:,0]-s_*room[:,2], room[:,1],
+                          s_*room[:,0]+c*room[:,2]])
     screen.fill((0,0,0))
-    for i,(x,y,z) in enumerate(view):
+    for i in np.argsort(view[:,2]):          # back to front
+        x,y,z=view[i]
         if z<0: continue
         px=int(x*300+SCREEN//2)
         py=int(-y*300+SCREEN//2)
-        pygame.draw.circle(screen,rgb[i*3:i*3+3].tolist(),(px,py),8)
+        pygame.draw.circle(screen,GAMMA[rgb[i*3:i*3+3]].tolist(),(px,py),DOT)
     pygame.display.flip()
+
+    t=datetime.datetime(2026,1,1)+datetime.timedelta(days=yday,hours=hours)
+    pygame.display.set_caption(
+        f"VibeonachiLamp – {NUM_LEDS} LEDs – {t:%d %b %H:%M} UTC – {clock.get_fps():.0f} fps")
+
+    elapsed+=dt
+    if SNAPSHOT and elapsed>=3:
+        pygame.image.save(screen,SNAPSHOT)
+        print("saved",SNAPSHOT,flush=True)
+        SNAPSHOT=None

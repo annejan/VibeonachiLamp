@@ -122,10 +122,21 @@ Renderer tests and the desktop preview:
 
 ```sh
 make test          # host tests
-make lib           # lib/led_engine.so for viewer.py
-python viewer.py   # mouse turns the ball, 2 simulated hours per second
-python bol_sim.py  # pure-Python version, mouse and WASD/arrow keys
+make lib                 # lib/led_engine.so for viewer.py, 400 LEDs
+make lib NUM_LEDS=1337   # same, for another LED count
+python viewer.py         # 2 simulated hours per second
+python bol_sim.py        # pure-Python version
 ```
+
+In `viewer.py`, drag with the left mouse button to turn the ball. The map
+stays in place, as the IMU makes it do on the globe. The left and right
+arrow keys move the camera around the globe. Esc or Q quits.
+`python viewer.py --snapshot out.png` also saves a frame after 3 seconds.
+The viewer gamma-encodes the LED values, because LED brightness is linear
+and screen pixels are not.
+
+In `bol_sim.py`, drag with the mouse to turn the globe, and use WASD or the
+arrow keys to move the camera. Esc or Q quits.
 
 The Python tools need `pygame`, `Pillow`, `numpy` and `matplotlib`.
 
