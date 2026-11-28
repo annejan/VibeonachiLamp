@@ -5,3 +5,4 @@ venv
 build
 lib/*.so
 __pycache__
+*.gcode
