@@ -13,7 +13,13 @@
 
 // ================= CONFIG =================
 // NUM_LEDS and the power budget live in globe_config.h.
+
+// LED data. With one pin, a single chain runs through all LEDs. Define
+// LED_PIN_SOUTH to drive the southern half (LEDs NUM_LEDS/2 and up, from the
+// equator to the south pole) as a second chain. Both chains are sent at the
+// same time, which halves the frame time.
 #define LED_PIN 5
+// #define LED_PIN_SOUTH 18
 #define LED_TYPE WS2812B
 #define COLOR_ORDER GRB
 #define BRIGHTNESS 255
@@ -22,6 +28,8 @@
 #define I2C_SCL 22
 
 #define SETUP_BUTTON_PIN 0     // BOOT knop op veel ESP32's
+#define SETUP_AP_SSID "EarthGlobe-Setup"
+#define SETUP_AP_PASS "vibeonachi" // WPA2, at least 8 characters
 #define WIFI_TIMEOUT_MS 300000 // 5 minuten
 #define NTP_VALID_EPOCH 1700000000 // anything earlier is "clock not set"
 // ==========================================
@@ -40,10 +48,12 @@ struct Config {
 Config cfg;
 Preferences prefs;
 
+// The engine writes RGB bytes straight into the FastLED buffer.
 CRGB leds[NUM_LEDS];
-uint8_t led_buffer[NUM_LEDS * 3];
+static_assert(sizeof(CRGB) == 3, "CRGB must be 3 packed bytes");
 
 Adafruit_BNO055 bno(55, 0x28);
+bool imu_ok = false; // without the IMU the map stays fixed to the ball
 
 imu::Quaternion q_zero(1, 0, 0, 0);
 
@@ -193,7 +203,7 @@ void startSetupWiFi() {
   setupStartTime = millis();
 
   WiFi.mode(WIFI_AP);
-  WiFi.softAP("EarthGlobe-Setup");
+  WiFi.softAP(SETUP_AP_SSID, SETUP_AP_PASS);
 
   server.on("/", []() { server.send(200, "text/html", page()); });
 
@@ -207,6 +217,10 @@ void startSetupWiFi() {
   });
 
   server.on("/recenter", HTTP_POST, []() {
+    if (!imu_ok) {
+      server.send(503, "text/plain", "No IMU detected");
+      return;
+    }
     q_zero = bno.getQuat();
     server.send(200, "text/plain", "IMU recentered");
   });
@@ -236,20 +250,26 @@ void setup() {
 
   Wire.begin(I2C_SDA, I2C_SCL);
 
-  if (!bno.begin()) {
-    Serial.println("❌ BNO055 not detected");
-    while (1)
-      ;
-  }
-  bno.setExtCrystalUse(true);
+  imu_ok = bno.begin();
+  if (imu_ok)
+    bno.setExtCrystalUse(true);
+  else
+    Serial.println("⚠ BNO055 not detected, map stays fixed to the ball");
 
+#ifdef LED_PIN_SOUTH
+  FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, 0, NUM_LEDS / 2);
+  FastLED.addLeds<LED_TYPE, LED_PIN_SOUTH, COLOR_ORDER>(
+      leds, NUM_LEDS / 2, NUM_LEDS - NUM_LEDS / 2);
+#else
   FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, NUM_LEDS);
+#endif
   FastLED.setMaxPowerInVoltsAndMilliamps(LED_VOLTS, LED_MAX_MILLIAMPS);
   FastLED.setBrightness(BRIGHTNESS);
   FastLED.clear();
 
   // initial orientation = reference
-  q_zero = bno.getQuat();
+  if (imu_ok)
+    q_zero = bno.getQuat();
 
   loadConfig();
 
@@ -304,24 +324,30 @@ void loop() {
   led_sun_position(utc.tm_yday, utc_hours, &sun_lat, &sun_lon);
 
   // ---------- IMU ----------
-  imu::Quaternion q_imu = bno.getQuat();
+  imu::Quaternion q_view(1, 0, 0, 0);
+  if (imu_ok) {
+    imu::Quaternion q_imu = bno.getQuat();
 
-  // relative orientation to startup reference
-  imu::Quaternion q_rel = quatMul(q_imu, quatInverse(q_zero));
+    // relative orientation to startup reference
+    imu::Quaternion q_rel = quatMul(q_imu, quatInverse(q_zero));
 
-  // camera quaternion = inverse
-  imu::Quaternion q_view = quatInverse(q_rel);
+    // camera quaternion = inverse
+    q_view = quatInverse(q_rel);
+  }
 
   // ---------- RENDER ----------
   led_render_quat(q_view.w(), q_view.x(), q_view.y(), q_view.z(), sun_lat,
-                  sun_lon, led_buffer);
-
-  // ---------- COPY TO LEDS ----------
-  for (int i = 0; i < NUM_LEDS; i++) {
-    leds[i].r = led_buffer[i * 3 + 0];
-    leds[i].g = led_buffer[i * 3 + 1];
-    leds[i].b = led_buffer[i * 3 + 2];
-  }
+                  sun_lon, (uint8_t *)leds);
 
   FastLED.show();
+
+  // ---------- FRAME RATE (serial, every 10 s) ----------
+  static uint32_t fps_start = millis();
+  static uint32_t frames = 0;
+  frames++;
+  if (millis() - fps_start >= 10000) {
+    Serial.printf("%.1f fps\n", frames * 1000.0f / (millis() - fps_start));
+    fps_start = millis();
+    frames = 0;
+  }
 }
