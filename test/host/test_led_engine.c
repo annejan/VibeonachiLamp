@@ -1,9 +1,11 @@
 // Host test for src/led_engine.c. Run with: make test
+// Includes the engine source, so the static helpers can be tested too.
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#include "led_engine.h"
+#include "led_engine.c"
 
 #define DEG (3.14159265358979323846f / 180.0f)
 #define MAX_LEDS 4096
@@ -16,6 +18,19 @@ static void check(int ok, const char *what) {
 }
 
 static int near(float a, float b, float tol) { return fabsf(a - b) <= tol; }
+
+// Reference: rotate v by unit quaternion q as q v q*.
+static vec3 ref_rotate(float w, float x, float y, float z, vec3 v) {
+    // t = 2 (q.xyz x v); v' = v + w t + q.xyz x t
+    float tx = 2 * (y * v.z - z * v.y);
+    float ty = 2 * (z * v.x - x * v.z);
+    float tz = 2 * (x * v.y - y * v.x);
+    return (vec3){v.x + w * tx + (y * tz - z * ty),
+                  v.y + w * ty + (z * tx - x * tz),
+                  v.z + w * tz + (x * ty - y * tx)};
+}
+
+static float frand(void) { return 2.0f * rand() / (float)RAND_MAX - 1.0f; }
 
 // Marker texture: R = western hemisphere, G = eastern, B = northern.
 // Night texture is black, so only lit LEDs show a colour.
@@ -69,6 +84,30 @@ int main(void) {
 
     led_sun_position(306, 12.0f, &lat, &lon);  // 3 Nov, EoT ~ +16.4 min
     check(near(lon, -4.1f * DEG, 0.5f * DEG), "equation of time in November");
+
+    // --- quaternion matrix matches q v q* ---
+    float worst = 0;
+    srand(1);
+    for (int k = 0; k < 1000; k++) {
+        float w = frand(), x = frand(), y = frand(), z = frand();
+        float n = sqrtf(w * w + x * x + y * y + z * z);
+        w /= n; x /= n; y /= n; z /= n;
+        vec3 v = {frand(), frand(), frand()};
+        mat3 m = quat_to_mat(w * 1.01f, x * 1.01f, y * 1.01f, z * 1.01f);
+        vec3 a = mat_apply(&m, v), b = ref_rotate(w, x, y, z, v);
+        float e = fabsf(a.x - b.x) + fabsf(a.y - b.y) + fabsf(a.z - b.z);
+        if (e > worst) worst = e;
+    }
+    check(worst < 1e-5f, "quaternion matrix equals q v q* (and normalises q)");
+
+    // --- texture sampling wraps at the date line ---
+    {
+        uint8_t t[4 * 2 * 3] = {0};
+        t[0] = 255;                        // texel (0, 0) red
+        float c[3];
+        sample_area(t, 4, 2, 0.9999f, 0.0f, 1, c);  // texel (3, 0)
+        check(c[0] > 0, "sampling at the east edge reaches the west edge");
+    }
 
     // --- rendering with built-in textures (no led_set_textures call) ---
     static uint8_t out[MAX_LEDS * 3];

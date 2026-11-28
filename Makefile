@@ -14,9 +14,10 @@ lib/led_engine.so: src/led_engine.c src/led_engine.h src/globe_config.h
 test: build/test_led_engine
 	./build/test_led_engine
 
+# The test includes led_engine.c itself, to reach the static helpers.
 build/test_led_engine: test/host/test_led_engine.c src/led_engine.c src/led_engine.h src/globe_config.h
 	@mkdir -p build
-	$(CC) $(CFLAGS) $(INCS) test/host/test_led_engine.c src/led_engine.c -o $@ -lm
+	$(CC) $(CFLAGS) $(INCS) test/host/test_led_engine.c -o $@ -lm
 
 clean:
 	rm -rf build

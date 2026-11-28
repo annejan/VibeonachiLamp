@@ -13,7 +13,7 @@
 
 // ================= types =================
 typedef struct { float x,y,z; } vec3;
-typedef struct { float w,x,y,z; } quat;
+typedef struct { float m[3][3]; } mat3;
 
 // ================= state =================
 static vec3 leds[NUM_LEDS];
@@ -24,31 +24,43 @@ static const uint8_t *tex_day = day_tex, *tex_night = night_tex;
 static int day_w = DAY_W, day_h = DAY_H, night_w = NIGHT_W, night_h = NIGHT_H;
 
 // ================= math =================
-static quat quat_inv(quat q){ return (quat){q.w,-q.x,-q.y,-q.z}; }
+// Rotation matrix of a quaternion (same rotation as q v q*).
+// Normalises q, so a slightly off-unit IMU quaternion does not scale points.
+static mat3 quat_to_mat(float w,float x,float y,float z){
+    float n=sqrtf(w*w+x*x+y*y+z*z);
+    if(n<1e-6f) return (mat3){{{1,0,0},{0,1,0},{0,0,1}}};
+    w/=n; x/=n; y/=n; z/=n;
+    return (mat3){{
+        {1-2*(y*y+z*z), 2*(x*y-w*z),   2*(x*z+w*y)},
+        {2*(x*y+w*z),   1-2*(x*x+z*z), 2*(y*z-w*x)},
+        {2*(x*z-w*y),   2*(y*z+w*x),   1-2*(x*x+y*y)},
+    }};
+}
 
-static quat quat_mul(quat a, quat b){
-    return (quat){
-        a.w*b.w - a.x*b.x - a.y*b.y - a.z*b.z,
-        a.w*b.x + a.x*b.w + a.y*b.z - a.z*b.y,
-        a.w*b.y - a.x*b.z + a.y*b.w + a.z*b.x,
-        a.w*b.z + a.x*b.y - a.y*b.x + a.z*b.w
+// Rotation about x by an angle with cosine c and sine s.
+static mat3 mat_rot_x(float c,float s){
+    return (mat3){{{1,0,0},{0,c,-s},{0,s,c}}};
+}
+
+// Rotation about y that subtracts the angle from atan2(z, x).
+static mat3 mat_rot_y(float c,float s){
+    return (mat3){{{c,0,s},{0,1,0},{-s,0,c}}};
+}
+
+static mat3 mat_mul(mat3 a,mat3 b){
+    mat3 r;
+    for(int i=0;i<3;i++)
+        for(int j=0;j<3;j++)
+            r.m[i][j]=a.m[i][0]*b.m[0][j]+a.m[i][1]*b.m[1][j]+a.m[i][2]*b.m[2][j];
+    return r;
+}
+
+static vec3 mat_apply(const mat3* a,vec3 p){
+    return (vec3){
+        a->m[0][0]*p.x+a->m[0][1]*p.y+a->m[0][2]*p.z,
+        a->m[1][0]*p.x+a->m[1][1]*p.y+a->m[1][2]*p.z,
+        a->m[2][0]*p.x+a->m[2][1]*p.y+a->m[2][2]*p.z,
     };
-}
-
-static vec3 quat_rotate(quat q, vec3 v){
-    quat p={0,v.x,v.y,v.z};
-    quat r=quat_mul(quat_mul(q,p),quat_inv(q));
-    return (vec3){r.x,r.y,r.z};
-}
-
-// Rotations take a precomputed cos/sin so the per-LED loop has no trig.
-static vec3 rot_x(vec3 p,float c,float s){
-    return (vec3){p.x,c*p.y-s*p.z,s*p.y+c*p.z};
-}
-
-// Subtracts the angle from atan2(z, x).
-static vec3 rot_y(vec3 p,float c,float s){
-    return (vec3){c*p.x+s*p.z,p.y,-s*p.x+c*p.z};
 }
 
 static float clamp(float v,float a,float b){
@@ -91,17 +103,19 @@ static void xyz_to_uv(vec3 p,float* u,float* v){
 }
 
 // ================= area sample =================
+// Averages a disc of texels. Wraps around in longitude, so there is no
+// seam at the date line; clamps in latitude.
 static void sample_area(const uint8_t* tex,int w,int h,
                         float u,float v,int r,float* out){
-    int cx=(int)(u*(w-1));
-    int cy=(int)(v*(h-1));
+    int cx=(int)(u*w);
+    int cy=(int)(v*h);
     float acc[3]={0,0,0};
     int n=0;
 
     for(int dy=-r;dy<=r;dy++)
     for(int dx=-r;dx<=r;dx++){
         if(dx*dx+dy*dy>r*r) continue;
-        int x=clamp(cx+dx,0,w-1);
+        int x=((cx+dx)%w+w)%w;
         int y=clamp(cy+dy,0,h-1);
         int i=(y*w+x)*3;
         acc[0]+=tex[i];
@@ -151,23 +165,17 @@ void led_render_quat(float qw,float qx,float qy,float qz,
                      uint8_t* out){
     if(!inited) init_leds();
 
-    quat q_cam={qw,qx,qy,qz};
     vec3 sun=geo_to_xyz(sun_lat,sun_lon);
 
-    // Room -> Earth: axial tilt, then spin by the sun longitude, so the
-    // subsolar meridian always faces room +X.
-    float ct=cosf(AXIAL_TILT), st=sinf(AXIAL_TILT);
-    float cs=cosf(sun_lon),    ss=sinf(sun_lon);
+    // One matrix per frame, ball -> Earth:
+    //   ball -> room (IMU quaternion), then the axial tilt, then a spin by
+    //   the sun longitude, so the subsolar meridian always faces room +X.
+    mat3 m=mat_mul(mat_rot_y(cosf(sun_lon),sinf(sun_lon)),
+                   mat_mul(mat_rot_x(cosf(AXIAL_TILT),sinf(AXIAL_TILT)),
+                           quat_to_mat(qw,qx,qy,qz)));
 
     for(int i=0;i<NUM_LEDS;i++){
-        vec3 p=leds[i];
-
-        // ball -> room (IMU)
-        p=quat_rotate(q_cam,p);
-
-        // room -> Earth
-        p=rot_x(p,ct,st);
-        p=rot_y(p,cs,ss);
+        vec3 p=mat_apply(&m,leds[i]);
 
         // lighting, in Earth coordinates
         float l=p.x*sun.x+p.y*sun.y+p.z*sun.z;
