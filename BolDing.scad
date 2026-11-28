@@ -237,9 +237,9 @@ module full_sphere() {
             hole_numbers();
     }
 
+    // `%` = preview only: the keep-out volume never ends up in the STL.
     if (show_payload)
-        color([1, 0, 0, 0.25])
-            payload_ellipsoid(payload_equator_radius, payload_clearance);
+        %payload_ellipsoid(payload_equator_radius, payload_clearance);
 }
 
 if (show_part == "top")

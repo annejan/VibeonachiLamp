@@ -1,11 +1,16 @@
 import ctypes, pygame, numpy as np, math
 from PIL import Image
 
-NUM_LEDS=1000
 SCREEN=800
+HOURS_PER_SECOND=2.0   # simulated time speed
 
-# ---------- load C ----------
+# ---------- load C (build with: make lib) ----------
 lib=ctypes.CDLL("./lib/led_engine.so")
+lib.led_count.restype=ctypes.c_int
+lib.led_position.argtypes=[ctypes.c_int,ctypes.POINTER(ctypes.c_float)]
+lib.led_sun_position.argtypes=[ctypes.c_int,ctypes.c_float,
+                               ctypes.POINTER(ctypes.c_float),ctypes.POINTER(ctypes.c_float)]
+NUM_LEDS=lib.led_count()
 lib.led_set_textures.argtypes=[ctypes.POINTER(ctypes.c_uint8),ctypes.c_int,ctypes.c_int,
                                ctypes.POINTER(ctypes.c_uint8),ctypes.c_int,ctypes.c_int]
 lib.led_render_quat.argtypes=[ctypes.c_float]*6+[ctypes.POINTER(ctypes.c_uint8)]
@@ -41,17 +46,15 @@ def qmul(a,b):
         a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]
     ],np.float32)
 
-# ---------- simple draw points ----------
-def fibo(n):
+# ---------- LED positions, straight from the engine ----------
+def led_positions(n):
+    buf=(ctypes.c_float*3)()
     pts=[]
-    g=math.pi*(3-math.sqrt(5))
     for i in range(n):
-        y=1-2*i/(n-1)
-        r=math.sqrt(max(0,1-y*y))
-        t=g*i
-        pts.append((math.cos(t)*r,y,math.sin(t)*r))
-    return pts
-pts=fibo(NUM_LEDS)
+        lib.led_position(i,buf)
+        pts.append(tuple(buf))
+    return np.array(pts,np.float32)
+pts=led_positions(NUM_LEDS)
 
 pygame.init()
 screen=pygame.display.set_mode((SCREEN,SCREEN))
@@ -60,12 +63,22 @@ pygame.mouse.set_visible(False)
 clock=pygame.time.Clock()
 
 q=np.array([1,0,0,0],np.float32)
-earth=sun=0.0
+yday,hours=171,12.0   # June solstice, noon UTC
+sun_lat,sun_lon=ctypes.c_float(),ctypes.c_float()
+
+def rotate(q,v):
+    # rotate points v (n,3) by unit quaternion q
+    w,u=q[0],q[1:]
+    t=2*np.cross(u,v)
+    return v+w*t+np.cross(u,t)
 
 while True:
     dt=clock.tick(60)/1000
-    earth+=0.05*dt
-    sun+=0.02*dt
+    hours+=HOURS_PER_SECOND*dt
+    if hours>=24:
+        hours-=24
+        yday=(yday+1)%365
+    lib.led_sun_position(yday,hours,ctypes.byref(sun_lat),ctypes.byref(sun_lon))
 
     for e in pygame.event.get():
         if e.type==pygame.QUIT: quit()
@@ -77,13 +90,16 @@ while True:
     lib.led_render_quat(
         ctypes.c_float(q[0]), ctypes.c_float(q[1]),
         ctypes.c_float(q[2]), ctypes.c_float(q[3]),
-        ctypes.c_float(earth), ctypes.c_float(sun),
+        sun_lat, sun_lon,
         rgb.ctypes.data_as(ctypes.POINTER(ctypes.c_uint8))
     )
 
 
+    # draw the ball as it sits in the room, front half only
+    view=rotate(q,pts)
     screen.fill((0,0,0))
-    for i,(x,y,z) in enumerate(pts):
+    for i,(x,y,z) in enumerate(view):
+        if z<0: continue
         px=int(x*300+SCREEN//2)
         py=int(-y*300+SCREEN//2)
         pygame.draw.circle(screen,rgb[i*3:i*3+3].tolist(),(px,py),8)

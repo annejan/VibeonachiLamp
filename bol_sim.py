@@ -19,15 +19,28 @@ MOUSE_SENSITIVITY = 0.002  # For mouse world rotation
 # =================================================
 
 # ---------- Fibonacci sphere ----------
+# Same points and order as BolDing.scad and src/led_engine.c (y up):
+# engine (x, y, z) = scad (x, z, -y).
 def fibonacci_sphere(n):
     pts = np.zeros((n, 3), dtype=np.float32)
-    golden = math.pi * (3 - math.sqrt(5))
+    golden = (1 + math.sqrt(5)) / 2
     for i in range(n):
-        y = 1 - 2 * i / (n - 1)
+        y = 1 - 2 * (i + 0.5) / n
         r = math.sqrt(max(0, 1 - y * y))
-        t = golden * i
-        pts[i] = (math.cos(t) * r, y, math.sin(t) * r)
+        phi = 2 * math.pi * i / golden
+        pts[i] = (math.cos(phi) * r, y, -math.sin(phi) * r)
     return pts
+
+# ---------- Sun position (same model as led_sun_position) ----------
+def sun_position(yday, utc_hours):
+    """Subsolar point (lat, lon) in radians, east positive."""
+    n = yday + 1
+    lat = -AXIAL_TILT * math.cos(2 * math.pi / 365 * (n + 10))
+    b = 2 * math.pi / 365 * (n - 81)
+    eot = 9.87 * math.sin(2 * b) - 7.53 * math.cos(b) - 1.5 * math.sin(b)
+    lon = (12 - utc_hours - eot / 60) * math.pi / 12
+    lon = (lon + math.pi) % (2 * math.pi) - math.pi
+    return lat, lon
 
 # ---------- Quaternion ----------
 def quat_mul(a, b):
@@ -170,13 +183,12 @@ while running:
         seconds_today -= 86400
         day_of_year = (day_of_year + 1) % 365
 
-    # Sun position (world space)
-    sun_lon = 2 * math.pi * (seconds_today / 86400.0)
-    sun_lat = math.sin(2 * math.pi * day_of_year / 365.2422) * AXIAL_TILT
+    # Sun position (Earth coordinates, same convention as xyz_to_uv)
+    sun_lat, sun_lon = sun_position(day_of_year, seconds_today / 3600.0)
     sun = np.array([
         math.cos(sun_lat) * math.cos(sun_lon),
         math.sin(sun_lat),
-        math.cos(sun_lat) * math.sin(sun_lon)
+        -math.cos(sun_lat) * math.sin(sun_lon)
     ], dtype=np.float32)
 
     # ---------- Rotation Pipeline ----------

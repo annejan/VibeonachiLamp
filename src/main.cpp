@@ -8,15 +8,11 @@
 #include <time.h>
 #include <utility/imumaths.h>
 
-extern "C" {
-void led_render_quat(float qw, float qx, float qy, float qz, float sun_lon,
-                     float sun_lat, uint8_t *out_rgb);
-}
-#define tex_day day_tex
-#define tex_night night_tex
+#include "globe_config.h"
+#include "led_engine.h"
 
 // ================= CONFIG =================
-#define NUM_LEDS 400
+// NUM_LEDS and the power budget live in globe_config.h.
 #define LED_PIN 5
 #define LED_TYPE WS2812B
 #define COLOR_ORDER GRB
@@ -25,10 +21,9 @@ void led_render_quat(float qw, float qx, float qy, float qz, float sun_lon,
 #define I2C_SDA 21
 #define I2C_SCL 22
 
-#define AXIAL_TILT (23.44f * PI / 180.0f)
-
 #define SETUP_BUTTON_PIN 0     // BOOT knop op veel ESP32's
 #define WIFI_TIMEOUT_MS 300000 // 5 minuten
+#define NTP_VALID_EPOCH 1700000000 // anything earlier is "clock not set"
 // ==========================================
 
 struct Config {
@@ -68,7 +63,7 @@ imu::Quaternion quatMul(const imu::Quaternion &a, const imu::Quaternion &b) {
 void loadConfig() {
   prefs.begin("globe", true);
   cfg.brightness = prefs.getFloat("brightness", 0.5f);
-  cfg.time_scale = prefs.getFloat("time_scale", 240.0f);
+  cfg.time_scale = prefs.getFloat("time_scale", 1.0f);
   cfg.has_utc = prefs.getBool("has_utc", false);
   cfg.utc_epoch = prefs.getULong64("utc", 0);
 
@@ -103,8 +98,8 @@ const char PAGE_HTML[] PROGMEM = R"rawliteral(
 Brightness:<br>
 <input type="range" min="0" max="1" step="0.01" name="brightness" value="%BRIGHT%"><br><br>
 
-Time scale:<br>
-<input type="number" name="time" value="%TIME%"><br><br>
+Time scale (1 = real time):<br>
+<input type="number" step="any" min="0" name="time" value="%TIME%"><br><br>
 
 <button type="submit">Save & Reboot</button>
 </form>
@@ -145,7 +140,8 @@ bool connectWiFiClient() {
   if (strlen(cfg.wifi_ssid) == 0)
     return false;
 
-  WiFi.mode(WIFI_STA);
+  // In setup mode keep the access point up while the station connects.
+  WiFi.mode(setupMode ? WIFI_AP_STA : WIFI_STA);
   WiFi.begin(cfg.wifi_ssid, cfg.wifi_pass);
 
   unsigned long start = millis();
@@ -155,6 +151,41 @@ bool connectWiFiClient() {
       return false;
   }
   return true;
+}
+
+// Connect with the stored credentials, sync the clock over NTP, disconnect.
+// On success the system clock is set and the epoch is saved as a fallback.
+bool syncNTP() {
+  if (!connectWiFiClient()) {
+    WiFi.disconnect(true);
+    return false;
+  }
+
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+
+  time_t now = 0;
+  int retries = 20;
+  while (retries-- && time(&now) < NTP_VALID_EPOCH) {
+    delay(500);
+  }
+  WiFi.disconnect(true);
+
+  if (now < NTP_VALID_EPOCH)
+    return false;
+
+  cfg.utc_epoch = now;
+  cfg.has_utc = true;
+  saveConfig();
+  return true;
+}
+
+// Simulated time: real time since sync, sped up by cfg.time_scale.
+time_t time_base = 0;
+uint32_t time_base_ms = 0;
+
+void resetTimeBase() {
+  time(&time_base);
+  time_base_ms = millis();
 }
 
 void startSetupWiFi() {
@@ -181,32 +212,10 @@ void startSetupWiFi() {
   });
 
   server.on("/ntp", HTTP_POST, []() {
-    if (!connectWiFiClient()) {
-      server.send(500, "text/plain", "WiFi connect failed");
-      return;
-    }
-
-    configTime(0, 0, "pool.ntp.org", "time.nist.gov");
-
-    time_t now;
-    int retries = 20;
-    while (retries-- && time(&now) < 100000) {
-      delay(500);
-    }
-
-    if (now < 100000) {
-      server.send(500, "text/plain", "NTP failed");
-      WiFi.disconnect(true);
-      return;
-    }
-
-    cfg.utc_epoch = now;
-    cfg.has_utc = true;
-    saveConfig();
-
-    WiFi.disconnect(true);
-
-    server.send(200, "text/plain", "NTP synced & saved");
+    if (syncNTP())
+      server.send(200, "text/plain", "NTP synced & saved");
+    else
+      server.send(500, "text/plain", "WiFi connect or NTP failed");
   });
 
   server.on("/wifi", HTTP_POST, []() {
@@ -235,6 +244,7 @@ void setup() {
   bno.setExtCrystalUse(true);
 
   FastLED.addLeds<LED_TYPE, LED_PIN, COLOR_ORDER>(leds, NUM_LEDS);
+  FastLED.setMaxPowerInVoltsAndMilliamps(LED_VOLTS, LED_MAX_MILLIAMPS);
   FastLED.setBrightness(BRIGHTNESS);
   FastLED.clear();
 
@@ -243,31 +253,30 @@ void setup() {
 
   loadConfig();
 
-  if (cfg.has_utc) {
-    struct timeval tv;
-    tv.tv_sec = cfg.utc_epoch;
-    tv.tv_usec = 0;
-    settimeofday(&tv, nullptr);
-    Serial.println("⏱ RTC set from stored UTC");
-  }
-
   FastLED.setBrightness(cfg.brightness * 255);
   pinMode(SETUP_BUTTON_PIN, INPUT_PULLUP);
   if (digitalRead(SETUP_BUTTON_PIN) == LOW) {
     startSetupWiFi();
+  } else if (syncNTP()) {
+    Serial.println("⏱ Clock set from NTP");
+  } else if (cfg.has_utc) {
+    // The ESP32 clock does not survive power-off. The last NTP time is
+    // better than 1970, but it is stale: configure WiFi for correct time.
+    struct timeval tv;
+    tv.tv_sec = cfg.utc_epoch;
+    tv.tv_usec = 0;
+    settimeofday(&tv, nullptr);
+    Serial.println("⚠ No NTP, clock set from last sync (stale)");
+  } else {
+    Serial.println("⚠ No NTP and no stored time, clock not set");
   }
+  resetTimeBase();
 
   Serial.println("✅ Earth Globe started");
 }
 
 // ================= LOOP =================
 void loop() {
-  // ---------- timing ----------
-  static uint32_t last_ms = millis();
-  uint32_t now_ms = millis();
-  float dt = (now_ms - last_ms) * 0.001f;
-  last_ms = now_ms;
-
   // ---------- SETUP MODE (WiFi config) ----------
   if (setupMode) {
     server.handleClient();
@@ -279,23 +288,20 @@ void loop() {
     return; // do NOT render while configuring
   }
 
-  // ---------- TIME (RTC / stored UTC) ----------
-  time_t now;
-  time(&now); // works with or without WiFi
-  struct tm *utc = gmtime(&now);
+  // ---------- TIME ----------
+  // Real time since the time base, sped up by time_scale (1 = real time).
+  double elapsed = (millis() - time_base_ms) * 0.001 * cfg.time_scale;
+  time_t now = time_base + (time_t)elapsed;
+  float frac = (float)(elapsed - floor(elapsed));
+  struct tm utc;
+  gmtime_r(&now, &utc);
 
-  // seconds since midnight
-  float seconds_today =
-      utc->tm_hour * 3600.0f + utc->tm_min * 60.0f + utc->tm_sec;
+  float utc_hours =
+      utc.tm_hour + utc.tm_min / 60.0f + (utc.tm_sec + frac) / 3600.0f;
 
   // ---------- SUN POSITION ----------
-  // longitude: time of day
-  float sun_lon = 2.0f * PI * (seconds_today / 86400.0f);
-
-  // latitude: seasons
-  float year_phase = 2.0f * PI * (utc->tm_yday / 365.2422f);
-
-  float sun_lat = sinf(year_phase) * AXIAL_TILT;
+  float sun_lat, sun_lon;
+  led_sun_position(utc.tm_yday, utc_hours, &sun_lat, &sun_lon);
 
   // ---------- IMU ----------
   imu::Quaternion q_imu = bno.getQuat();
@@ -307,8 +313,8 @@ void loop() {
   imu::Quaternion q_view = quatInverse(q_rel);
 
   // ---------- RENDER ----------
-  led_render_quat(q_view.w(), q_view.x(), q_view.y(), q_view.z(), sun_lon,
-                  sun_lat, led_buffer);
+  led_render_quat(q_view.w(), q_view.x(), q_view.y(), q_view.z(), sun_lat,
+                  sun_lon, led_buffer);
 
   // ---------- COPY TO LEDS ----------
   for (int i = 0; i < NUM_LEDS; i++) {
