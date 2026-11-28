@@ -1,7 +1,8 @@
 # VibeonachiLamp – LED Earth globe
 
 A 3D-printed sphere with addressable LEDs in a Fibonacci-spiral hole pattern.
-An ESP32 shows the Earth on it: a day texture lit by the real sun, and city
+The name is vibe + Fibonacci: the LED data chain follows the spiral from pole
+to pole, and that is the point of the project. An ESP32 shows the Earth on it: a day texture lit by the real sun, and city
 lights on the night side. A BNO055 orientation sensor tracks the ball. When
 you roll the ball, the map stays in place relative to the room.
 
