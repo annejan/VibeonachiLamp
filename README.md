@@ -1,0 +1,127 @@
+# VibeonachiLamp – LED Earth globe
+
+A 3D-printed sphere with addressable LEDs in a Fibonacci-spiral hole pattern.
+An ESP32 shows the Earth on it: a day texture lit by the real sun, and city
+lights on the night side. A BNO055 orientation sensor tracks the ball. When
+you roll the ball, the map stays in place relative to the room.
+
+## How it works
+
+1. The shell (`BolDing.scad`) has one radial hole per LED. Hole `i` is point
+   `i` of a Fibonacci sphere, so the holes are spread evenly.
+2. The firmware knows the position of every LED. It reads the ball
+   orientation from the BNO055 and turns each LED position into a point on
+   the Earth.
+3. It calculates the subsolar point from the UTC time (declination and
+   equation of time included). Each LED blends the day texture and the night
+   texture by how high the sun stands at that point.
+4. The map has the 23.44° axial tilt and turns once a day, so the lit side
+   keeps facing the same direction in the room.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `BolDing.scad` | Globe shell, split at the equator, with magnet pockets |
+| `LampDing.scad` | Older 150 mm dome lamp |
+| `top400*`, `bottom400*` | Print files (3MF and ABS gcode) for the 400-LED shell, about 23 h per half |
+| `src/main.cpp` | Firmware: IMU, time, WiFi setup page, FastLED output |
+| `src/led_engine.c`, `src/led_engine.h` | Renderer, plain C, also builds on the host ([API](src/led_engine.md)) |
+| `src/globe_config.h` | LED count and power budget, shared by firmware and renderer |
+| `generated/*.h` | Textures as C arrays, made by `tools/prepare_textures.py` |
+| `test/host/` | Host tests for the renderer |
+| `viewer.py` | Desktop preview that runs the C renderer |
+| `bol_sim.py` | Pure-Python simulator |
+| `wiring.py`, `harknes.py`, `power.py`, `space.py`, `clustering.py`, `ledpos.py` | Design scripts for data wiring, power injection and free space inside |
+
+## Hardware
+
+| Part | Connection |
+|---|---|
+| ESP32 dev board (`esp32dev`) | |
+| WS2812B LEDs, GRB | data on GPIO 5 |
+| BNO055, I2C address `0x28` | SDA GPIO 21, SCL GPIO 22 |
+| Setup button | GPIO 0 (the BOOT button on most boards) |
+| Magnets, 4 × 4 mm, 8 pieces | pockets on the equator of the shell |
+
+The LED data chain must follow the hole numbers: LED 0 in hole 0, LED 1 in
+hole 1, and so on. Set `show_numbers = true` in `BolDing.scad` to engrave the
+numbers on the inside of the shell.
+
+Consecutive hole numbers are far apart on the sphere. Wiring them in order
+needs about 54 m of data wire for 400 LEDs. Nearest-neighbour order needs
+about 7 m, but then the firmware needs a mapping table, which it does not have
+yet. `wiring.py` compares both orders.
+
+### Power
+
+At full white a WS2812B draws about 60 mA, so 400 LEDs can draw 24 A at 5 V.
+The firmware limits the estimated current to `LED_MAX_MILLIAMPS` in
+`src/globe_config.h` (3000 mA by default). Set this value to what your supply
+and wiring can carry. Inject power at several points; `power.py` suggests
+where.
+
+## Configuration
+
+Change these values together:
+
+- `NUM_LEDS` in `src/globe_config.h`
+- `hole_count` in `BolDing.scad`
+
+The firmware is set to 400 LEDs, which matches the printed shell. The SCAD
+file is set to 1337, the next design.
+
+## Building
+
+Firmware (PlatformIO):
+
+```sh
+pio run -e esp32
+pio run -e esp32 -t upload
+```
+
+Only the `esp32` environment builds the current firmware. The
+`nanoatmega328` and `d1mini` environments are from an earlier version.
+Tested with platform `espressif32@6.11.0`.
+
+Textures, after changing `world_day.png` or `world_night.png`:
+
+```sh
+python tools/prepare_textures.py
+```
+
+Renderer tests and the desktop preview:
+
+```sh
+make test          # host tests
+make lib           # lib/led_engine.so for viewer.py
+python viewer.py   # mouse turns the ball, 2 simulated hours per second
+python bol_sim.py  # pure-Python version, mouse and WASD/arrow keys
+```
+
+The Python tools need `pygame`, `Pillow`, `numpy` and `matplotlib`.
+
+## Using the globe
+
+At power-on the globe connects to the stored WiFi network and sets its clock
+over NTP. Without WiFi it uses the time of the last NTP sync. That time is
+stale, because the ESP32 clock stops when the power is off.
+
+The orientation of the ball at power-on is the reference position.
+
+### Setup mode
+
+1. Hold the BOOT button and switch on the globe.
+2. Connect to the WiFi network `EarthGlobe-Setup`. It has no password.
+3. Open `http://192.168.4.1`.
+
+On the setup page you can:
+
+- set the brightness and the time scale (1 = real time, 240 = one day in
+  6 minutes)
+- enter the WiFi network for NTP
+- sync the clock now
+- make the current orientation the reference ("Recenter IMU")
+
+"Save & Reboot" stores the settings. Setup mode ends after 5 minutes and the
+globe restarts.
