@@ -3,10 +3,11 @@
 #pragma once
 
 // Number of LEDs in the shell. Must match `hole_count` in BolDing.scad for
-// the shell you actually printed (top400/bottom400.3mf are the 400 version).
-// Host builds can override it: make lib NUM_LEDS=1337
+// the shell you build: the LED positions depend on the total count.
+// For the printed 400-LED shell (top400/bottom400.3mf) set this to 400.
+// Host builds can override it: make lib NUM_LEDS=400
 #ifndef NUM_LEDS
-#define NUM_LEDS 400
+#define NUM_LEDS 1337
 #endif
 
 // Power budget for the LED supply. FastLED scales brightness down so the

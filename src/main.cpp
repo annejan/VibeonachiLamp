@@ -14,12 +14,13 @@
 // ================= CONFIG =================
 // NUM_LEDS and the power budget live in globe_config.h.
 
-// LED data. With one pin, a single chain runs through all LEDs. Define
-// LED_PIN_SOUTH to drive the southern half (LEDs NUM_LEDS/2 and up, from the
-// equator to the south pole) as a second chain. Both chains are sent at the
-// same time, which halves the frame time.
+// LED data: two chains, sent at the same time.
+//   LED_PIN:       north chain, LEDs 0 .. NUM_LEDS/2-1 (pole to equator)
+//   LED_PIN_SOUTH: south chain, LEDs NUM_LEDS/2 .. end (equator to pole)
+// Remove LED_PIN_SOUTH for a single chain through all LEDs on LED_PIN.
+// That doubles the frame time (40 ms at 1337 LEDs).
 #define LED_PIN 5
-// #define LED_PIN_SOUTH 18
+#define LED_PIN_SOUTH 18
 #define LED_TYPE WS2812B
 #define COLOR_ORDER GRB
 #define BRIGHTNESS 255

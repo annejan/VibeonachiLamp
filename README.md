@@ -41,7 +41,7 @@ you roll the ball, the map stays in place relative to the room.
 | Part | Connection |
 |---|---|
 | ESP32 dev board (`esp32dev`) | |
-| WS2812B LEDs, GRB | data on GPIO 5 (optional second chain on GPIO 18) |
+| WS2812B LEDs, GRB | north chain on GPIO 5, south chain on GPIO 18 |
 | BNO055, I2C address `0x28` | SDA GPIO 21, SCL GPIO 22 |
 | Setup button | GPIO 0 (the BOOT button on most boards) |
 | Magnets, 4 × 4 mm, 8 pieces | pockets on the equator of the shell |
@@ -65,19 +65,26 @@ plot instead of opening a window.
 
 Only the power wiring is laid out for short runs; see below.
 
-One chain through all LEDs is the default. WS2812B needs about 30 µs per
-LED, so one chain of 400 LEDs takes 12 ms per frame, and 1337 LEDs take
-40 ms. To halve that, wire two chains: the north chain from LED 0 to the
-equator, and the south chain from LED `NUM_LEDS / 2` to the south pole.
-Enable `LED_PIN_SOUTH` in `src/main.cpp`. Both chains are then sent at the
-same time. With an odd LED count, the middle LED sits exactly on the equator,
-on the split line of the shell, and belongs to the south chain.
+The firmware drives two chains, one per half of the shell:
+
+- north chain: LED 0 at the north pole to LED `NUM_LEDS / 2 - 1` at the
+  equator, on GPIO 5
+- south chain: LED `NUM_LEDS / 2` at the equator to the last LED at the
+  south pole, on GPIO 18
+
+Both chains are sent at the same time. WS2812B needs about 30 µs per LED, so
+a frame of 1337 LEDs takes 20 ms with two chains, and 40 ms with one. For a
+single chain, remove `LED_PIN_SOUTH` in `src/main.cpp`.
+
+With an odd LED count, the middle LED sits exactly on the equator, on the
+split line of the shell, and belongs to the south chain.
 
 The firmware prints the frame rate on the serial port every 10 seconds.
 
 ### Power
 
-At full white a WS2812B draws about 60 mA, so 400 LEDs can draw 24 A at 5 V.
+At full white a WS2812B draws about 60 mA, so 1337 LEDs can draw 80 A at
+5 V.
 The firmware limits the estimated current to `LED_MAX_MILLIAMPS` in
 `src/globe_config.h` (3000 mA by default). Set this value to what your supply
 and wiring can carry. Inject power at several points; `power.py` suggests
@@ -90,8 +97,10 @@ Change these values together:
 - `NUM_LEDS` in `src/globe_config.h`
 - `hole_count` in `BolDing.scad`
 
-The firmware is set to 400 LEDs, which matches the printed shell. The SCAD
-file is set to 1337, the next design.
+Both are set to 1337. The LED positions depend on the total count, so
+firmware built for one count shows a scrambled map on a shell with another.
+For the printed 400-LED shell (`top400.3mf`, `bottom400.3mf`), set both to
+400.
 
 The Python scripts read `diameter`, `thickness_x10` and `hole_count` from
 `BolDing.scad` through `globe.py`, so they always describe the shell in the
@@ -122,8 +131,8 @@ Renderer tests and the desktop preview:
 
 ```sh
 make test          # host tests
-make lib                 # lib/led_engine.so for viewer.py, 400 LEDs
-make lib NUM_LEDS=1337   # same, for another LED count
+make lib                 # lib/led_engine.so for viewer.py, 1337 LEDs
+make lib NUM_LEDS=400    # same, for another LED count
 python viewer.py         # 2 simulated hours per second
 python bol_sim.py        # pure-Python version
 ```
