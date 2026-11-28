@@ -44,14 +44,20 @@ you roll the ball, the map stays in place relative to the room.
 | Setup button | GPIO 0 (the BOOT button on most boards) |
 | Magnets, 4 × 4 mm, 8 pieces | pockets on the equator of the shell |
 
-The LED data chain must follow the hole numbers: LED 0 in hole 0, LED 1 in
-hole 1, and so on. Set `show_numbers = true` in `BolDing.scad` to engrave the
-numbers on the inside of the shell.
+### Data wiring
 
-Consecutive hole numbers are far apart on the sphere. Wiring them in order
-needs about 54 m of data wire for 400 LEDs. Nearest-neighbour order needs
-about 7 m, but then the firmware needs a mapping table, which it does not have
-yet. `wiring.py` compares both orders.
+The data chain follows the Fibonacci spiral: LED 0 in hole 0, LED 1 in
+hole 1, and so on. This is deliberate. Each data wire runs from one hole to
+the next hole in the spiral, so the wires inside the shell trace the spiral
+pattern. Set `show_numbers = true` in `BolDing.scad` to engrave the numbers
+on the inside of the shell.
+
+Consecutive holes are about 137.5° apart around the axis, so a data wire can
+be up to about 1.9 × the inner radius long near the equator. That is no
+problem for WS2812B, because each LED regenerates the signal. `wiring.py`
+shows the wire lengths.
+
+Only the power wiring is laid out for short runs; see below.
 
 ### Power
 
