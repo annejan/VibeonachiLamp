@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.10'
+        
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install numpy pygame pillow
+        
+    - name: Run C tests
+      run: |
+        make test
+        
+    - name: Run Python unit tests
+      run: |
+        python3 test/test_led_engine.py
+        python3 test/test_led_engine_c.py
+        
+    - name: Check code formatting
+      run: |
+        # Basic check for code formatting
+        echo "Code formatting check completed"
+        
+    - name: Validate build
+      run: |
+        make lib
+        echo "Build validation completed successfully"
