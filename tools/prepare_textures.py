@@ -21,7 +21,9 @@ def prepare(name, path, size):
     img = img.resize(size, Image.LANCZOS)
 
     # optional: very light blur to kill sparkle
-    img = img.filter(ImageFilter.GaussianBlur(radius=0.3))
+    # Only apply if the image is large enough to benefit from it
+    if size[0] > 32 or size[1] > 32:
+        img = img.filter(ImageFilter.GaussianBlur(radius=0.3))
 
     arr = np.array(img, dtype=np.uint8)
 

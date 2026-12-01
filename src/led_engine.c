@@ -27,9 +27,10 @@ static int day_w = DAY_W, day_h = DAY_H, night_w = NIGHT_W, night_h = NIGHT_H;
 // Rotation matrix of a quaternion (same rotation as q v q*).
 // Normalises q, so a slightly off-unit IMU quaternion does not scale points.
 static mat3 quat_to_mat(float w,float x,float y,float z){
-    float n=sqrtf(w*w+x*x+y*y+z*z);
-    if(n<1e-6f) return (mat3){{{1,0,0},{0,1,0},{0,0,1}}};
-    w/=n; x/=n; y/=n; z/=n;
+    float n=w*w+x*x+y*y+z*z;
+    if(n<1e-12f) return (mat3){{{1,0,0},{0,1,0},{0,0,1}}};
+    n=1.0f/sqrtf(n);
+    w*=n; x*=n; y*=n; z*=n;
     return (mat3){{
         {1-2*(y*y+z*z), 2*(x*y-w*z),   2*(x*z+w*y)},
         {2*(x*y+w*z),   1-2*(x*x+z*z), 2*(y*z-w*x)},
@@ -112,9 +113,12 @@ static void sample_area(const uint8_t* tex,int w,int h,
     float acc[3]={0,0,0};
     int n=0;
 
+    // Precompute the radius squared for performance
+    int r2 = r * r;
+    
     for(int dy=-r;dy<=r;dy++)
     for(int dx=-r;dx<=r;dx++){
-        if(dx*dx+dy*dy>r*r) continue;
+        if(dx*dx+dy*dy > r2) continue;
         int x=((cx+dx)%w+w)%w;
         int y=clamp(cy+dy,0,h-1);
         int i=(y*w+x)*3;
