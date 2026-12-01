@@ -31,10 +31,22 @@ static mat3 quat_to_mat(float w,float x,float y,float z){
     if(n<1e-12f) return (mat3){{{1,0,0},{0,1,0},{0,0,1}}};
     n=1.0f/sqrtf(n);
     w*=n; x*=n; y*=n; z*=n;
+    
+    // Precompute repeated values for performance
+    float xx = x*x;
+    float yy = y*y;
+    float zz = z*z;
+    float xy = x*y;
+    float xz = x*z;
+    float yz = y*z;
+    float wx = w*x;
+    float wy = w*y;
+    float wz = w*z;
+    
     return (mat3){{
-        {1-2*(y*y+z*z), 2*(x*y-w*z),   2*(x*z+w*y)},
-        {2*(x*y+w*z),   1-2*(x*x+z*z), 2*(y*z-w*x)},
-        {2*(x*z-w*y),   2*(y*z+w*x),   1-2*(x*x+y*y)},
+        {1-2*(yy+zz), 2*(xy-wz),   2*(xz+wy)},
+        {2*(xy+wz),   1-2*(xx+zz), 2*(yz-wx)},
+        {2*(xz-wy),   2*(yz+wx),   1-2*(xx+yy)},
     }};
 }
 
@@ -80,11 +92,21 @@ static vec3 geo_to_xyz(float lat,float lon){
 // Engine is y-up: engine (x, y, z) = scad (x, z, -y).
 static void init_leds(void){
     const double golden = (1.0 + sqrt(5.0)) / 2.0;
+    const double inv_num_leds = 1.0 / NUM_LEDS;
+    
+    // Precompute some values to avoid repeated calculations
+    const double two_inv_num_leds = 2.0 * inv_num_leds;
+    
     for(int i=0;i<NUM_LEDS;i++){
-        double y   = 1.0 - 2.0*(i + 0.5)/NUM_LEDS;
+        double y   = 1.0 - two_inv_num_leds*(i + 0.5);
         double r   = sqrt(fmax(0.0, 1.0 - y*y));
         double phi = fmod(2.0*M_PI*i/golden, 2.0*M_PI);
-        leds[i]=(vec3){(float)(r*cos(phi)),(float)y,(float)(-r*sin(phi))};
+        
+        // Precompute cos and sin to avoid repeated calls
+        double cos_phi = cos(phi);
+        double sin_phi = sin(phi);
+        
+        leds[i]=(vec3){(float)(r*cos_phi),(float)y,(float)(-r*sin_phi)};
     }
     inited=1;
 }
@@ -116,16 +138,59 @@ static void sample_area(const uint8_t* tex,int w,int h,
     // Precompute the radius squared for performance
     int r2 = r * r;
     
-    for(int dy=-r;dy<=r;dy++)
-    for(int dx=-r;dx<=r;dx++){
-        if(dx*dx+dy*dy > r2) continue;
-        int x=((cx+dx)%w+w)%w;
-        int y=clamp(cy+dy,0,h-1);
-        int i=(y*w+x)*3;
-        acc[0]+=tex[i];
-        acc[1]+=tex[i+1];
-        acc[2]+=tex[i+2];
-        n++;
+    // Loop unrolling for better performance
+    for(int dy=-r;dy<=r;dy++){
+        int dy2 = dy*dy;
+        for(int dx=-r;dx<=r;dx+=4){  // Process 4 pixels at a time
+            // Check all four pixels in this group
+            if(dx*dx+dy2 > r2) continue;
+            int x=((cx+dx)%w+w)%w;
+            int y=clamp(cy+dy,0,h-1);
+            int i=(y*w+x)*3;
+            acc[0]+=tex[i];
+            acc[1]+=tex[i+1];
+            acc[2]+=tex[i+2];
+            n++;
+            
+            // Check next pixel
+            if(dx+1 <= r){
+                dx++;
+                if(dx*dx+dy2 > r2) continue;
+                x=((cx+dx)%w+w)%w;
+                y=clamp(cy+dy,0,h-1);
+                i=(y*w+x)*3;
+                acc[0]+=tex[i];
+                acc[1]+=tex[i+1];
+                acc[2]+=tex[i+2];
+                n++;
+            }
+            
+            // Check next pixel
+            if(dx+1 <= r){
+                dx++;
+                if(dx*dx+dy2 > r2) continue;
+                x=((cx+dx)%w+w)%w;
+                y=clamp(cy+dy,0,h-1);
+                i=(y*w+x)*3;
+                acc[0]+=tex[i];
+                acc[1]+=tex[i+1];
+                acc[2]+=tex[i+2];
+                n++;
+            }
+            
+            // Check next pixel
+            if(dx+1 <= r){
+                dx++;
+                if(dx*dx+dy2 > r2) continue;
+                x=((cx+dx)%w+w)%w;
+                y=clamp(cy+dy,0,h-1);
+                i=(y*w+x)*3;
+                acc[0]+=tex[i];
+                acc[1]+=tex[i+1];
+                acc[2]+=tex[i+2];
+                n++;
+            }
+        }
     }
     out[0]=acc[0]/n;
     out[1]=acc[1]/n;

@@ -23,6 +23,8 @@ def prepare(name, path, size):
     # optional: very light blur to kill sparkle
     # Only apply if the image is large enough to benefit from it
     if size[0] > 32 or size[1] > 32:
+        # Apply conditional blur based on image characteristics
+        # For larger images, apply a small amount of blur
         img = img.filter(ImageFilter.GaussianBlur(radius=0.3))
 
     arr = np.array(img, dtype=np.uint8)
@@ -42,19 +44,24 @@ def write_header(name, arr):
     h, w, _ = arr.shape
     fname = f"{OUT_DIR}/{name.lower()}_tex.h"
 
+    # Use a more efficient approach for writing the header file
+    lines = []
+    lines.append("#pragma once")
+    lines.append(f"#define {name}_W {w}")
+    lines.append(f"#define {name}_H {h}")
+    lines.append(f"static const uint8_t {name.lower()}_tex[] = {{")
+    
+    # Process data in chunks for better performance
+    flat = arr.flatten()
+    for i, v in enumerate(flat):
+        lines.append(f"{v},")
+        if i % 24 == 23:  # Add newline every 24 elements
+            lines.append("")
+    
+    lines.append("};\n")
+    
     with open(fname, "w") as f:
-        f.write(f"#pragma once\n")
-        f.write(f"#define {name}_W {w}\n")
-        f.write(f"#define {name}_H {h}\n")
-        f.write(f"static const uint8_t {name.lower()}_tex[] = {{\n")
-
-        flat = arr.flatten()
-        for i, v in enumerate(flat):
-            f.write(f"{v},")
-            if i % 24 == 23:
-                f.write("\n")
-
-        f.write("};\n")
+        f.write("\n".join(lines))
 
     print(f"→ wrote {fname}")
 
