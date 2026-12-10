@@ -54,6 +54,13 @@ the next hole in the spiral, so the wires inside the shell trace the spiral
 pattern. Set `show_numbers = true` in `BolDing.scad` to engrave the numbers
 on the inside of the shell.
 
+With `show_cable_entry = true` (the default) the hole closest to the south
+pole is a cable entry instead of an LED hole: the power cable enters there,
+and the shell keeps exactly `hole_count` holes in total. The last LED of the
+south chain then has no hole of its own and is left unmounted; the chain is
+one LED shorter than `hole_count`. Set `show_cable_entry = false` for a
+shell where every hole is an LED hole.
+
 Consecutive holes are about 137.5° apart around the axis, so a data wire can
 be up to about 1.9 × the inner radius long near the equator. That is no
 problem for WS2812B, because each LED regenerates the signal.
