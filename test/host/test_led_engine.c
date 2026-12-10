@@ -109,6 +109,43 @@ int main(void) {
         check(c[0] > 0, "sampling at the east edge reaches the west edge");
     }
 
+    // --- sample_area averages exactly the disc of texels ---
+    // Patterns are non-linear in x and y, so a wrong sample count or a
+    // dropped row changes the mean. For r = 1 the disc is the 5-texel
+    // cross {(0,0), (+-1,0), (0,+ -1)} around the centre texel.
+    {
+        uint8_t t[8 * 8 * 3];
+        for (int y = 0; y < 8; y++)
+            for (int x = 0; x < 8; x++) {
+                uint8_t *p = &t[(y * 8 + x) * 3];
+                p[0] = x * x + 1;
+                p[1] = y * y * 8 + 2;
+                p[2] = x * x + y * y * 8;
+            }
+        float c[3];
+
+        // Centre texel (4, 4): R mean of x*x+1 over x in {3,4,5,4,4}
+        // = 17.4; G mean of y*y*8+2 over y in {4,4,4,3,5} = 133.2;
+        // B mean of x*x+y*y*8 over the cross = 147.6.
+        sample_area(t, 8, 8, 0.5f, 0.5f, 1, c);
+        check(near(c[0], 17.4f, 0.01f), "sample_area r=1 averages the cross (R)");
+        check(near(c[1], 133.2f, 0.01f), "sample_area r=1 averages the cross (G)");
+        check(near(c[2], 147.6f, 0.01f), "sample_area r=1 averages the cross (B)");
+
+        // East edge: cx = 7 wraps to x in {6,7,0} for the +-1 columns.
+        sample_area(t, 8, 8, 0.9999f, 0.5f, 1, c);
+        check(near(c[0], 37.6f, 0.01f), "sample_area r=1 wraps in longitude (R)");
+        check(near(c[1], 133.2f, 0.01f), "sample_area r=1 wraps in longitude (G)");
+        check(near(c[2], 167.8f, 0.01f), "sample_area r=1 wraps in longitude (B)");
+
+        // North pole: cy = 0 clamps the dy = -1 row onto y = 0, so the
+        // y = 0 row is counted four times and y = 1 once.
+        sample_area(t, 8, 8, 0.5f, 0.0f, 1, c);
+        check(near(c[0], 17.4f, 0.01f), "sample_area r=1 clamps in latitude (R)");
+        check(near(c[1], 3.6f, 0.01f), "sample_area r=1 clamps in latitude (G)");
+        check(near(c[2], 18.0f, 0.01f), "sample_area r=1 clamps in latitude (B)");
+    }
+
     // --- rendering with built-in textures (no led_set_textures call) ---
     static uint8_t out[MAX_LEDS * 3];
     memset(out, 0, sizeof out);
