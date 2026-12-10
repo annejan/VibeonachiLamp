@@ -147,62 +147,18 @@ static void sample_area(const uint8_t *tex, int w, int h, float u, float v,
   // Precompute the radius squared for performance
   int r2 = r * r;
 
-  // Loop unrolling for better performance
   for (int dy = -r; dy <= r; dy++) {
     int dy2 = dy * dy;
-    for (int dx = -r; dx <= r; dx += 4) { // Process 4 pixels at a time
-      // Check all four pixels in this group
+    int y = clamp(cy + dy, 0, h - 1);
+    for (int dx = -r; dx <= r; dx++) {
       if (dx * dx + dy2 > r2)
         continue;
       int x = ((cx + dx) % w + w) % w;
-      int y = clamp(cy + dy, 0, h - 1);
       int i = (y * w + x) * 3;
       acc[0] += tex[i];
       acc[1] += tex[i + 1];
       acc[2] += tex[i + 2];
       n++;
-
-      // Check next pixel
-      if (dx + 1 <= r) {
-        dx++;
-        if (dx * dx + dy2 > r2)
-          continue;
-        x = ((cx + dx) % w + w) % w;
-        y = clamp(cy + dy, 0, h - 1);
-        i = (y * w + x) * 3;
-        acc[0] += tex[i];
-        acc[1] += tex[i + 1];
-        acc[2] += tex[i + 2];
-        n++;
-      }
-
-      // Check next pixel
-      if (dx + 1 <= r) {
-        dx++;
-        if (dx * dx + dy2 > r2)
-          continue;
-        x = ((cx + dx) % w + w) % w;
-        y = clamp(cy + dy, 0, h - 1);
-        i = (y * w + x) * 3;
-        acc[0] += tex[i];
-        acc[1] += tex[i + 1];
-        acc[2] += tex[i + 2];
-        n++;
-      }
-
-      // Check next pixel
-      if (dx + 1 <= r) {
-        dx++;
-        if (dx * dx + dy2 > r2)
-          continue;
-        x = ((cx + dx) % w + w) % w;
-        y = clamp(cy + dy, 0, h - 1);
-        i = (y * w + x) * 3;
-        acc[0] += tex[i];
-        acc[1] += tex[i + 1];
-        acc[2] += tex[i + 2];
-        n++;
-      }
     }
   }
   out[0] = acc[0] / n;
