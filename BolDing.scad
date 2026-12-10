@@ -8,7 +8,7 @@ thickness_x10 = 80;          // [10:100]
 
 /* [LED Holes] */
 hole_diameter_x10 = 80;      // [20:200]
-hole_count = 1337;            // [50:800]
+hole_count = 1337;            // [50:4000]
 
 /* [Magnets – equator coupling] */
 magnet_diameter_x10  = 40;   // [10:100]
@@ -17,7 +17,7 @@ magnet_clearance_x10 = 1;    // [0:10]
 magnet_count = 8;            // [2:16]
 
 /* [Debug numbers] */
-show_numbers = true;        // [true:false]
+show_numbers = false;       // [true:false]
 number_size = 4;
 number_depth = 1.0;
 number_offset = 0.01;
@@ -50,6 +50,16 @@ split_gap        = split_gap_x100 / 100;
 R       = diameter / 2;
 r_inner = R - thickness;
 hc      = hole_count;
+
+// Sanity checks: fail loudly on bad parameters instead of rendering a
+// broken shell (e.g. a slider value outside the printable range).
+assert(hole_count >= 2, "hole_count must be >= 2");
+assert(hole_diameter > 0 && hole_diameter < r_inner,
+       "hole_diameter must be positive and smaller than the inner radius");
+assert(thickness > 0 && thickness < R,
+       "thickness must be positive and smaller than the radius");
+echo(str("Globe: ", hole_count, " LED holes, D", diameter,
+         " mm, wall ", thickness, " mm"));
 
 golden = (1 + sqrt(5)) / 2;
 
@@ -121,10 +131,13 @@ module sphere_shell() {
 }
 
 module radial_hole(theta, phi) {
+    // The cylinder must stick out past the outer sphere surface (z = R);
+    // an end face exactly tangent to the sphere makes the CGAL boolean
+    // fragile. The +2 margin guarantees a clean cut-through.
     rotate([0, 0, phi])
     rotate([0, theta, 0])
     translate([0, 0, r_inner])
-        cylinder(d = hole_diameter, h = thickness * 2, center = true);
+        cylinder(d = hole_diameter, h = thickness * 2 + 2, center = true);
 }
 
 module holes_fibonacci() {
