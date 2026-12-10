@@ -31,7 +31,9 @@
 #define SETUP_BUTTON_PIN 0     // BOOT knop op veel ESP32's
 #define SETUP_AP_SSID "EarthGlobe-Setup"
 #define SETUP_AP_PASS "vibeonachi" // WPA2, at least 8 characters
-#define WIFI_TIMEOUT_MS 300000 // 5 minuten
+#define WIFI_TIMEOUT_MS 300000 // 5 minuten, setup mode
+#define WIFI_CONNECT_TIMEOUT_MS 15000 // station connect attempt
+#define MAX_TIME_SCALE 1000.0f // 1000x real time: a year in 8.8 hours
 #define NTP_VALID_EPOCH 1700000000 // anything earlier is "clock not set"
 // ==========================================
 
@@ -71,6 +73,23 @@ imu::Quaternion quatMul(const imu::Quaternion &a, const imu::Quaternion &b) {
       a.w() * b.z() + a.x() * b.y() - a.y() * b.x() + a.z() * b.w());
 }
 
+// Values from the web form or from flash can be anything: negative, huge,
+// or NaN. Clamp them to what the render loop and FastLED can handle.
+static float clampf(float v, float lo, float hi, float fallback) {
+  if (v != v) // NaN
+    return fallback;
+  if (v < lo)
+    return lo;
+  if (v > hi)
+    return hi;
+  return v;
+}
+
+static void clampConfig(void) {
+  cfg.brightness = clampf(cfg.brightness, 0.0f, 1.0f, 0.5f);
+  cfg.time_scale = clampf(cfg.time_scale, 0.0f, MAX_TIME_SCALE, 1.0f);
+}
+
 void loadConfig() {
   prefs.begin("globe", true);
   cfg.brightness = prefs.getFloat("brightness", 0.5f);
@@ -81,6 +100,7 @@ void loadConfig() {
   prefs.getString("ssid", cfg.wifi_ssid, sizeof(cfg.wifi_ssid));
   prefs.getString("pass", cfg.wifi_pass, sizeof(cfg.wifi_pass));
   prefs.end();
+  clampConfig();
 }
 
 void saveConfig() {
@@ -110,7 +130,7 @@ Brightness:<br>
 <input type="range" min="0" max="1" step="0.01" name="brightness" value="%BRIGHT%"><br><br>
 
 Time scale (1 = real time):<br>
-<input type="number" step="any" min="0" name="time" value="%TIME%"><br><br>
+<input type="number" step="any" min="0" max="1000" name="time" value="%TIME%"><br><br>
 
 <button type="submit">Save & Reboot</button>
 </form>
@@ -158,7 +178,7 @@ bool connectWiFiClient() {
   unsigned long start = millis();
   while (WiFi.status() != WL_CONNECTED) {
     delay(250);
-    if (millis() - start > 15000)
+    if (millis() - start > WIFI_CONNECT_TIMEOUT_MS)
       return false;
   }
   return true;
@@ -211,6 +231,7 @@ void startSetupWiFi() {
   server.on("/save", HTTP_POST, []() {
     cfg.brightness = server.arg("brightness").toFloat();
     cfg.time_scale = server.arg("time").toFloat();
+    clampConfig();
     saveConfig();
     server.send(200, "text/plain", "Saved. Rebooting...");
     delay(500);
