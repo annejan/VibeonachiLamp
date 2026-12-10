@@ -10,6 +10,10 @@ thickness_x10 = 80;          // [10:100]
 hole_diameter_x10 = 80;      // [20:200]
 hole_count = 1337;            // [50:4000]
 
+/* [Cable entry] */
+show_cable_entry = true;        // [true:false]
+cable_hole_diameter_x10 = 100; // [40:300]
+
 /* [Magnets – equator coupling] */
 magnet_diameter_x10  = 40;   // [10:100]
 magnet_thickness_x10 = 40;   // [20:60]
@@ -42,6 +46,7 @@ $fn = 80;
 
 thickness        = thickness_x10 / 10;
 hole_diameter    = hole_diameter_x10 / 10;
+cable_hole_diameter = cable_hole_diameter_x10 / 10;
 magnet_diameter  = magnet_diameter_x10 / 10;
 magnet_thickness = magnet_thickness_x10 / 10;
 magnet_clearance = magnet_clearance_x10 / 10;
@@ -140,13 +145,31 @@ module radial_hole(theta, phi) {
         cylinder(d = hole_diameter, h = thickness * 2 + 2, center = true);
 }
 
+// The cable entry takes the place of the last Fibonacci hole (the one
+// closest to the south pole), so the total number of holes in the shell
+// stays hole_count and the LED-to-hole mapping for holes 0..hc-2 is
+// unchanged.
+function is_cable_hole(i) = show_cable_entry && i == hc - 1;
+
+module cable_entry_hole() {
+    // Exactly at the south pole, cut radially through the wall with a
+    // margin past the outer surface (same reason as radial_hole).
+    rotate([0, 180, 0])
+    translate([0, 0, r_inner])
+        cylinder(d = cable_hole_diameter, h = thickness * 2 + 2, center = true);
+}
+
 module holes_fibonacci() {
     for (i = [0 : hc - 1]) {
-        z     = 1 - 2 * (i + 0.5) / hc;
-        theta = acos(z);
-        phi   = 360 * i / golden;
-        radial_hole(theta, phi);
+        if (!is_cable_hole(i)) {
+            z     = 1 - 2 * (i + 0.5) / hc;
+            theta = acos(z);
+            phi   = 360 * i / golden;
+            radial_hole(theta, phi);
+        }
     }
+    if (show_cable_entry)
+        cable_entry_hole();
 }
 
 // =====================================================
@@ -170,10 +193,12 @@ module hole_number(i, theta, phi) {
 
 module hole_numbers() {
     for (i = [0 : hc - 1]) {
-        z     = 1 - 2 * (i + 0.5) / hc;
-        theta = acos(z);
-        phi   = 360 * i / golden;
-        hole_number(i, theta, phi);
+        if (!is_cable_hole(i)) {
+            z     = 1 - 2 * (i + 0.5) / hc;
+            theta = acos(z);
+            phi   = 360 * i / golden;
+            hole_number(i, theta, phi);
+        }
     }
 }
 

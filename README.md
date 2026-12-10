@@ -54,6 +54,13 @@ the next hole in the spiral, so the wires inside the shell trace the spiral
 pattern. Set `show_numbers = true` in `BolDing.scad` to engrave the numbers
 on the inside of the shell.
 
+With `show_cable_entry = true` (the default) the hole closest to the south
+pole is a cable entry instead of an LED hole: the power cable enters there,
+and the shell keeps exactly `hole_count` holes in total. The last LED of the
+south chain then has no hole of its own and is left unmounted; the chain is
+one LED shorter than `hole_count`. Set `show_cable_entry = false` for a
+shell where every hole is an LED hole.
+
 Consecutive holes are about 137.5° apart around the axis, so a data wire can
 be up to about 1.9 × the inner radius long near the equator. That is no
 problem for WS2812B, because each LED regenerates the signal.
@@ -120,6 +127,11 @@ Only the `esp32` environment builds the current firmware. The
 The `esp32` environment is pinned to `platformio/espressif32` 6.x. Without
 the pin, PlatformIO picks the highest installed version, which can be a
 pioarduino release that this project does not build with.
+
+Rendering the shell: OpenSCAD 2021.01 cannot CGAL-render the full 1337-hole
+pattern; it dies with "CGAL Cache insert failed". Use a newer OpenSCAD
+snapshot (2025.12 or later) for that. Up to a few hundred holes, 2021.01 is
+fine.
 
 Textures, after changing `world_day.png` or `world_night.png`:
 
