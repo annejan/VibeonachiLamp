@@ -128,6 +128,11 @@ The `esp32` environment is pinned to `platformio/espressif32` 6.x. Without
 the pin, PlatformIO picks the highest installed version, which can be a
 pioarduino release that this project does not build with.
 
+Rendering the shell: OpenSCAD 2021.01 cannot CGAL-render the full 1337-hole
+pattern; it dies with "CGAL Cache insert failed". Use a newer OpenSCAD
+snapshot (2025.12 or later) for that. Up to a few hundred holes, 2021.01 is
+fine.
+
 Textures, after changing `world_day.png` or `world_night.png`:
 
 ```sh
