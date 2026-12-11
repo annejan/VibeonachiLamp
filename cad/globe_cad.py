@@ -58,6 +58,9 @@ PIN_D = 1.9            # dowel hole for 1.75 mm filament
 PIN_DEPTH = 6.0        # dowel hole depth in each part
 PINS_PER_FACE = 3
 
+TEST_HALF_WIDTH = 10.0   # test piece: degrees of longitude each side
+TEST_HALF_HEIGHT = 22.0  # test piece: mm above and below the equator
+
 NUM_HEIGHT = 3.5       # engraved hole numbers: cap height
 NUM_OFFSET = 7.0       # from the hole centre, towards the nearest pole
 NUM_DEPTH = 0.8
@@ -159,78 +162,92 @@ def seam_z_at(phi_s, z_s, lon):
     return z_s[i] * (1 - t) + z_s[(i + 1) % n] * t
 
 
-def choose_magnets(phi_s, z_s, dirs, r_mid, per_quadrant=2):
+def choose_magnets(phi_s, z_s, dirs, r_mid, count=8, min_gap_deg=20):
     """Magnet spots on the seam: flat seam, far from holes and from the
-    meridian seams. Returns (lon, z_mm) pairs."""
+    meridian seams, spread around the equator. Returns (lon, z_mm) pairs."""
     lat = np.arcsin(np.clip(dirs[:, 2], -1, 1))
     lon = np.arctan2(dirs[:, 1], dirs[:, 0])
     zh = r_mid * lat
     n = len(phi_s)
     ds = 2 * np.pi * r_mid / n
-    spots = []
-    windows = []
-    for q in range(4):
-        for w in range(per_quadrant):
-            a0 = math.radians(90 * q + 90 * w / per_quadrant)
-            windows.append((a0, a0 + math.radians(90 / per_quadrant)))
+    k = int(round(5 / ds))
     meridians = np.radians([0, 90, 180, 270])
-    for a0, a1 in windows:
-        best = None
-        for m in range(n):
-            p = phi_s[m] % (2 * np.pi)
-            if not a0 <= p < a1:
-                continue
-            if np.min(np.abs(r_mid * angdiff(p, meridians))) < 15:
-                continue
-            k = int(round(5 / ds))
-            span = z_s[[(m + j) % n for j in range(-k, k + 1)]]
-            if np.ptp(span) > 0.5:
-                continue
-            d = np.min(np.hypot(r_mid * angdiff(lon, p), zh - z_s[m]))
-            if d < MAGNET_HOLE_CLEAR:
-                continue
-            if best is None or d > best[0]:
-                best = (d, p, z_s[m])
-        if best is None:
-            raise RuntimeError("no magnet spot in window %.0f-%.0f deg"
-                               % (math.degrees(a0), math.degrees(a1)))
-        spots.append((best[1], best[2]))
+    cands = []
+    for m in range(n):
+        p = phi_s[m] % (2 * np.pi)
+        if np.min(np.abs(r_mid * angdiff(p, meridians))) < 15:
+            continue
+        span = z_s[[(m + j) % n for j in range(-k, k + 1)]]
+        if np.ptp(span) > 0.5:
+            continue
+        d = np.min(np.hypot(r_mid * angdiff(lon, p), zh - z_s[m]))
+        if d >= MAGNET_HOLE_CLEAR:
+            cands.append((p, z_s[m]))
+    # the spot nearest each of `count` evenly spaced longitudes, kept
+    # min_gap_deg away from the spots already taken
+    spots = []
+    gap = math.radians(min_gap_deg)
+    for q in range(count):
+        target = 2 * np.pi * (q + 0.5) / count
+        ok = [c for c in cands
+              if all(abs(angdiff(c[0], s_[0])) >= gap for s_ in spots)]
+        if not ok:
+            raise RuntimeError("no magnet spot near %.0f deg"
+                               % math.degrees(target))
+        spots.append(min(ok, key=lambda c: abs(angdiff(c[0], target))))
     return spots
 
 
 def choose_pins(dirs, ri, R, hemisphere, n_pins):
     """Dowel spots on each meridian half-plane of one hemisphere.
     Returns a list of (plane_lon, lat)."""
-    r_mid = (ri + R) / 2
     clear = PIN_D / 2 + SEAT_D / 2 + 0.8
     lo, hi = 14.0, 78.0
     out = []
     for plane_lon in np.radians([0, 90, 180, 270]):
-        normal = np.array([-math.sin(plane_lon), math.cos(plane_lon), 0])
         cands = []
         for latd in np.arange(lo, hi, 0.5):
             lat = math.radians(latd) * hemisphere
-            c = geo(lat, plane_lon, r_mid)
-            pts = c + np.outer(np.linspace(-PIN_DEPTH, PIN_DEPTH, 13), normal)
-            # distance from the pin axis to every hole axis (radial lines
-            # from ri - EPS to R + EPS)
-            best = np.inf
-            for p in pts:
-                t = np.clip(dirs @ p, ri - EPS, R + EPS)
-                d = np.linalg.norm(p - dirs * t[:, None], axis=1)
-                best = min(best, float(d.min()))
+            best = pin_clearance(dirs, ri, R, plane_lon, lat)
             if best >= clear:
                 cands.append((latd, best))
         # spread n_pins over the range, the best spot in each part
         bounds = np.linspace(lo, hi, n_pins + 1)
         for b0, b1 in zip(bounds[:-1], bounds[1:]):
-            win = [c for c in cands if b0 <= c[0] < b1]
+            # not on the window edges, so two dowels never meet there
+            win = [c for c in cands if b0 + 3 <= c[0] < b1 - 3]
             if not win:
                 raise RuntimeError("no dowel spot at lon %.0f, lat %.0f-%.0f"
                                    % (math.degrees(plane_lon), b0, b1))
             latd = max(win, key=lambda c: c[1])[0]
             out.append((plane_lon, math.radians(latd) * hemisphere))
     return out
+
+
+def pin_clearance(dirs, ri, R, plane_lon, lat):
+    """Smallest distance from a dowel hole axis on the meridian plane at
+    plane_lon, at latitude lat, to any LED hole axis."""
+    r_mid = (ri + R) / 2
+    normal = np.array([-math.sin(plane_lon), math.cos(plane_lon), 0])
+    c = geo(lat, plane_lon, r_mid)
+    best = np.inf
+    for p in c + np.outer(np.linspace(-PIN_DEPTH, PIN_DEPTH, 13), normal):
+        t = np.clip(dirs @ p, ri - EPS, R + EPS)
+        best = min(best, float(np.linalg.norm(p - dirs * t[:, None],
+                                              axis=1).min()))
+    return best
+
+
+def test_pin(dirs, ri, R, plane_lon, hemisphere):
+    """Dowel latitude on the test piece's side face: 8 to 18 mm from the
+    equator, as far from the LED holes as it gets."""
+    r_mid = (ri + R) / 2
+    lats = [math.asin(zz / r_mid) * hemisphere
+            for zz in np.arange(8.0, 18.0, 0.25)]
+    best = max(lats, key=lambda la: pin_clearance(dirs, ri, R, plane_lon, la))
+    if pin_clearance(dirs, ri, R, plane_lon, best) < PIN_D / 2 + SEAT_D / 2 + 0.8:
+        raise RuntimeError("no dowel spot on the test piece")
+    return best
 
 
 def in_quadrant(p, sx, sy, margin):
@@ -263,7 +280,7 @@ def number_frame(d, ri, in_north):
 # =====================================================
 # Command script
 # =====================================================
-def build_script(numbers=True, export_dir=None, log=print):
+def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
     p = scad_params()
     R, t, n = p["R"], p["thickness"], p["hole_count"]
     ri = R - t
@@ -393,29 +410,72 @@ def build_script(numbers=True, export_dir=None, log=print):
         add(cmd("solid.combine", target=half, tools=tools, operation="cut",
                 name=f"{half} magnet pockets"))
 
-    # --- 8 parts: each half cut into quadrants ---
+    # --- parts ---
+    # Each part: name, hemisphere, colour, reach(point, margin) telling
+    # whether a feature at that point can touch it, its dowel spots, and the
+    # turns that lay it on its print face.
     parts = []
-    for half, hs in (("North", 1), ("South", -1)):
-        for qi, (q, sx, sy) in enumerate(QUADRANTS):
-            name = f"{half}-{q}"
-            parts.append((name, half, hs, sx, sy, qi))
-            add(cmd("solid.move", bodies=[half], copy=True, body_name=name,
-                    name=f"{name} copy"))
-            add(cmd("solid.box", length=2 * WEDGE_L, width=2 * WEDGE_L,
-                    height=4 * WEDGE_L, operation="intersect",
-                    targets=[name], name=f"{name} quadrant",
-                    center=[sx * WEDGE_L, sy * WEDGE_L, 0]))
-        add(cmd("solid.remove", bodies=[half], name=f"{half} used up"))
+    if not test_piece:
+        # 8 parts: each half cut into quadrants
+        for half, hs in (("North", 1), ("South", -1)):
+            for qi, (q, sx, sy) in enumerate(QUADRANTS):
+                name = f"{half}-{q}"
+                parts.append(dict(
+                    name=name, hs=hs, color=COLORS[qi],
+                    reach=lambda p_, m, sx=sx, sy=sy: in_quadrant(p_, sx, sy, m),
+                    pins=pins[hs],
+                    lay=[([1, 0, 0], 90 if sy > 0 else -90)]))
+                add(cmd("solid.move", bodies=[half], copy=True,
+                        body_name=name, name=f"{name} copy"))
+                add(cmd("solid.box", length=2 * WEDGE_L, width=2 * WEDGE_L,
+                        height=4 * WEDGE_L, operation="intersect",
+                        targets=[name], name=f"{name} quadrant",
+                        center=[sx * WEDGE_L, sy * WEDGE_L, 0]))
+            add(cmd("solid.remove", bodies=[half], name=f"{half} used up"))
+    else:
+        # Test piece: a short stretch of the seam around the first magnet,
+        # between two meridian planes, with a dowel hole in one side face.
+        mlon = magnets[0][0]
+        lon_a = mlon - math.radians(TEST_HALF_WIDTH)
+        lon_b = mlon + math.radians(TEST_HALF_WIDTH)
+        far = 2 * R
+        add(cmd("sketch.create", plane="XY", name="TestRegion"))
+        add(cmd("sketch.line", closed=True, points=[
+            [0, 0], [far * math.cos(lon_a), far * math.sin(lon_a)],
+            [far * math.cos(lon_b), far * math.sin(lon_b)]]))
+        add(cmd("sketch.finish"))
+        add(cmd("solid.extrude", sketch="TestRegion", distance=2 * TEST_HALF_HEIGHT,
+                direction="symmetric", operation="new", body_name="Region",
+                name="Test region"))
+
+        def reach(p_, m):
+            lon_p = math.atan2(p_[1], p_[0])
+            d = R * max(angdiff(lon_a, lon_p), angdiff(lon_p, lon_b), 0)
+            return d < m + 1 and abs(p_[2]) < TEST_HALF_HEIGHT + m + 1
+
+        for half, hs, qi in (("North", 1, 0), ("South", -1, 1)):
+            name = f"Test-{half}"
+            spot = test_pin(dirs, ri, R, lon_a, hs)
+            parts.append(dict(name=name, hs=hs, color=COLORS[qi], reach=reach,
+                              pins=[(lon_a, spot)],
+                              lay=[([0, 0, 1], -math.degrees(lon_a)),
+                                   ([1, 0, 0], 90)]))
+            add(cmd("body.rename", body=half, name=name))
+            add(cmd("solid.combine", target=name, tools=["Region"],
+                    operation="intersect", keep_tools=True,
+                    name=f"{name} region"))
+        add(cmd("solid.remove", bodies=["Region"], name="Region used up"))
 
     # --- holes, numbers and dowels per part ---
     hole_r = SEAT_D / 2 + 0.5
-    for name, half, hs, sx, sy, qi in parts:
+    for part in parts:
+        name, hs, reach = part["name"], part["hs"], part["reach"]
         tools = []
         for i in range(n):
             if bool(north[i]) != (hs > 0):
                 continue
             u = dirs[i]
-            if not in_quadrant(u * R, sx, sy, hole_r):
+            if not reach(u * R, hole_r):
                 continue
             base = ((ri - EPS) * u).tolist()
             add(cmd("solid.cylinder", diameter=LED_HOLE_D,
@@ -427,7 +487,7 @@ def build_script(numbers=True, export_dir=None, log=print):
             tools += [f"H{name}{i}", f"S{name}{i}"]
             if numbers:
                 cdir, x_dir, y_dir = number_frame(u, ri, bool(north[i]))
-                if not in_quadrant(cdir * ri, sx, sy, 8):
+                if not reach(cdir * ri, 8):
                     continue
                 o = (ri - 0.3) * cdir
                 sk = f"Num{name}{i}"
@@ -438,15 +498,18 @@ def build_script(numbers=True, export_dir=None, log=print):
                         height=NUM_HEIGHT, align="center",
                         vertical_align="middle"))
                 add(cmd("sketch.finish"))
+                # one body per digit: name them all, or only the first
+                # digit gets cut
+                glyphs = [f"N{name}{i}_{k}" for k in range(len(str(i)))]
                 add(cmd("solid.extrude", sketch=sk, distance=0.3 + NUM_DEPTH,
                         direction="negative", operation="new",
-                        body_name=f"N{name}{i}"))
-                tools.append(f"N{name}{i}")
-        # dowels on the two meridian faces of this part
-        for plane_lon, plat in pins[hs]:
+                        body_names=glyphs))
+                tools += glyphs
+        # dowels on the meridian faces of this part
+        for plane_lon, plat in part["pins"]:
             normal = np.array([-math.sin(plane_lon), math.cos(plane_lon), 0])
             cpt = geo(plat, plane_lon, r_mid)
-            if not in_quadrant(cpt, sx, sy, 1):
+            if not reach(cpt, 1):
                 continue
             base = cpt - PIN_DEPTH * normal
             nm = f"P{name}{len(tools)}"
@@ -456,21 +519,22 @@ def build_script(numbers=True, export_dir=None, log=print):
             tools.append(nm)
         add(cmd("solid.combine", target=name, tools=tools, operation="cut",
                 name=f"{name} holes"))
-        add(cmd("appearance.assign", bodies=[name], color=COLORS[qi]))
+        add(cmd("appearance.assign", bodies=[name], color=part["color"]))
 
     if export_dir:
         export_dir = Path(export_dir)
-        add(cmd("file.export", path=str(export_dir / "globe.step")))
-        # Each part lies on its meridian face in the y = 0 plane: turn it
-        # 90 degrees about X so that face is on the bed (z = 0) and the part
-        # stands above it.
-        for name, half, hs, sx, sy, qi in parts:
-            add(cmd("solid.move", bodies=[name], axis=[1, 0, 0],
-                    origin=[0, 0, 0], angle="90 deg" if sy > 0 else "-90 deg",
-                    name=f"{name} on its print face"))
-            add(cmd("file.export", path=str(export_dir / f"{name}.3mf"),
-                    bodies=[name]))
-    return {"commands": c}, [p_[0] for p_ in parts]
+        stem = "test" if test_piece else "globe"
+        add(cmd("file.export", path=str(export_dir / f"{stem}.step")))
+        # Each part lies on a meridian face: turn it so that face is on the
+        # bed (z = 0) and the part stands above it.
+        for part in parts:
+            for axis, deg in part["lay"]:
+                add(cmd("solid.move", bodies=[part["name"]], axis=axis,
+                        origin=[0, 0, 0], angle=f"{deg} deg",
+                        name=f"{part['name']} on its print face"))
+            add(cmd("file.export", bodies=[part["name"]],
+                    path=str(export_dir / f"{part['name']}.3mf")))
+    return {"commands": c}, [part["name"] for part in parts]
 
 
 def find_cli():
@@ -488,14 +552,19 @@ def main():
     ap.add_argument("--out-dir", default=str(HERE / "out"))
     ap.add_argument("--no-numbers", action="store_true",
                     help="leave out the engraved hole numbers (much faster)")
+    ap.add_argument("--test-piece", action="store_true",
+                    help="only a short stretch of the seam, to test the "
+                         "fit of LEDs, magnets, dowels and lip")
     ap.add_argument("--script-only", action="store_true",
                     help="write the command script, do not run it")
     args = ap.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     script, parts = build_script(numbers=not args.no_numbers,
-                                 export_dir=out.resolve())
-    spath = out / "globe.json"
+                                 export_dir=out.resolve(),
+                                 test_piece=args.test_piece)
+    stem = "test" if args.test_piece else "globe"
+    spath = out / f"{stem}.json"
     spath.write_text(json.dumps(script))
     print("script: %s (%d commands)" % (spath, len(script["commands"])))
     if args.script_only:
@@ -503,8 +572,8 @@ def main():
     cli = find_cli()
     t0 = time.time()
     res = subprocess.run(cli + ["run", str(spath), "--save",
-                                str(out / "globe.sc"), "--json-out",
-                                str(out / "globe.result.json")])
+                                str(out / f"{stem}.sc"), "--json-out",
+                                str(out / f"{stem}.result.json")])
     print("build took %.0f s, exit %d" % (time.time() - t0, res.returncode))
     sys.exit(res.returncode)
 

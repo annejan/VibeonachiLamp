@@ -8,7 +8,7 @@ ifdef NUM_LEDS
 CFLAGS  += -DNUM_LEDS=$(NUM_LEDS)
 endif
 
-.PHONY: lib test clean cad cad-fast
+.PHONY: lib test clean cad cad-fast cad-test
 
 # Shared library for viewer.py
 lib: lib/led_engine.so
@@ -36,6 +36,10 @@ cad:
 # The same without the engraved LED numbers: builds much faster
 cad-fast:
 	$(PYTHON) cad/globe_cad.py --no-numbers
+
+# A short stretch of the seam, to test LED, magnet, dowel and lip fit
+cad-test:
+	$(PYTHON) cad/globe_cad.py --test-piece
 
 clean:
 	rm -rf build

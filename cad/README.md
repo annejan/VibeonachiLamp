@@ -8,6 +8,7 @@ the diameter, wall thickness and hole count from `BolDing.scad` (through
 ```sh
 make cad        # all features, about PARTS_TIME_FULL
 make cad-fast   # no engraved LED numbers, about 15 min, 5 GB RAM
+make cad-test   # test piece: a 60 mm stretch of the seam, about 5 min
 SOLIDCRAFT_CLI=/path/to/solidcraft-cli make cad
 ```
 
@@ -58,3 +59,17 @@ supports inside the curve work best).
 The script stops if the seam comes closer than the seat radius plus
 `SEAM_MARGIN` to a hole, or if it finds no place for a magnet or a dowel.
 `globe.result.json` lists the volume and bounding box of each part.
+
+## Test piece first
+
+`make cad-test` builds 2 small pieces into `cad/out/test/`: 60 mm of the
+equator seam around a magnet, with the lip and rabbet, LED seats, engraved
+numbers and a dowel hole in one side face. Print them in the same material
+and orientation as the real parts, and check:
+
+- a 5 mm LED goes in from the inside and its flange sits in the recess;
+- a magnet presses into each pocket, and the two pieces close at the seam;
+- the lip slides into the rabbet without force and without play;
+- 1.75 mm filament fits the dowel hole.
+
+Change the values at the top of `globe_cad.py` if a fit is wrong.
