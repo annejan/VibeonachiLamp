@@ -7,7 +7,7 @@ the diameter, wall thickness and hole count from `BolDing.scad` (through
 
 ```sh
 make cad        # all features, about PARTS_TIME_FULL
-make cad-fast   # no engraved LED numbers, about PARTS_TIME_FAST
+make cad-fast   # no engraved LED numbers, about 15 min, 5 GB RAM
 SOLIDCRAFT_CLI=/path/to/solidcraft-cli make cad
 ```
 
@@ -16,15 +16,15 @@ small wrapper script around the AppImage. The output goes to `cad/out/`:
 
 | File | Contents |
 |---|---|
-| `North-E.3mf` … `South-S.3mf` | The 8 parts, each laid on its print face |
-| `globe.step` | All 8 parts, for other CAD programs |
+| `North-E.3mf` … `South-S.3mf` | The 8 parts, each lying on a meridian face (z = 0) |
+| `globe.step` | All 8 parts in place (assembled), for other CAD programs |
 | `globe.sc` | The SolidCraft design, with its timeline |
 | `globe.json` | The command script that made it |
 
 ## The parts
 
 The shell is cut at the equator and along the XZ and YZ planes. With the
-350 mm shell, each part is about PART_SIZE and fits on an UltiMaker 2
+350 mm shell, each part is about 175 × 183 × 175 mm and fits on an UltiMaker 2
 (223 × 223 × 205 mm).
 
 - **Equator seam.** The seam is not flat. It weaves between the LED holes

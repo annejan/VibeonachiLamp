@@ -458,30 +458,18 @@ def build_script(numbers=True, export_dir=None, log=print):
                 name=f"{name} holes"))
         add(cmd("appearance.assign", bodies=[name], color=COLORS[qi]))
 
-    # --- print faces: each part lies on its meridian face at y = 0 or
-    # x = 0, whichever its quadrant has first in QUADRANTS order ---
-    for name, half, hs, sx, sy, qi in parts:
-        # faces of quadrant (sx, sy): the plane y=0 on the side x*sx>0
-        # and the plane x=0 on the side y*sy>0; use y=0.
-        pt = None
-        for latd in np.arange(40, 80, 1.0):
-            cpt = geo(math.radians(latd) * hs, 0 if sx > 0 else math.pi,
-                      r_mid)
-            d = np.min(np.linalg.norm(
-                np.cross(dirs, cpt), axis=1) + (dirs @ cpt < 0) * 1e9)
-            if d > SEAT_D / 2 + 1 and all(
-                    abs(math.degrees(pl) - latd * hs) > 4
-                    for _, pl in pins[hs]):
-                pt = cpt
-                break
-        add(cmd("body.print_face", body=name, point=pt.tolist()))
-
     if export_dir:
         export_dir = Path(export_dir)
-        for name, *_ in parts:
-            add(cmd("file.export", path=str(export_dir / f"{name}.3mf"),
-                    bodies=[name], lay_on_print_faces=True))
         add(cmd("file.export", path=str(export_dir / "globe.step")))
+        # Each part lies on its meridian face in the y = 0 plane: turn it
+        # 90 degrees about X so that face is on the bed (z = 0) and the part
+        # stands above it.
+        for name, half, hs, sx, sy, qi in parts:
+            add(cmd("solid.move", bodies=[name], axis=[1, 0, 0],
+                    origin=[0, 0, 0], angle="90 deg" if sy > 0 else "-90 deg",
+                    name=f"{name} on its print face"))
+            add(cmd("file.export", path=str(export_dir / f"{name}.3mf"),
+                    bodies=[name]))
     return {"commands": c}, [p_[0] for p_ in parts]
 
 
