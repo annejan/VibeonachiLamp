@@ -8,7 +8,7 @@ ifdef NUM_LEDS
 CFLAGS  += -DNUM_LEDS=$(NUM_LEDS)
 endif
 
-.PHONY: lib test clean
+.PHONY: lib test clean cad cad-fast
 
 # Shared library for viewer.py
 lib: lib/led_engine.so
@@ -26,6 +26,16 @@ test: build/test_led_engine
 build/test_led_engine: test/host/test_led_engine.c src/led_engine.c src/led_engine.h src/globe_config.h
 	@mkdir -p build
 	$(CC) $(CFLAGS) $(INCS) test/host/test_led_engine.c -o $@ -lm
+
+# Printable globe parts from BolDing.scad's size and hole count, built with
+# SolidCraft (cad/README.md). Set SOLIDCRAFT_CLI if solidcraft-cli is not on PATH.
+PYTHON ?= python3
+cad:
+	$(PYTHON) cad/globe_cad.py
+
+# The same without the engraved LED numbers: builds much faster
+cad-fast:
+	$(PYTHON) cad/globe_cad.py --no-numbers
 
 clean:
 	rm -rf build
