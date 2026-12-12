@@ -25,6 +25,7 @@ you roll the ball, the map stays in place relative to the room.
 |---|---|
 | `BolDing.scad` | Globe shell, split at the equator, with magnet pockets |
 | `LampDing.scad` | Older 150 mm dome lamp |
+| `cad/` | SolidCraft model of the 350 mm globe in 16 parts that print without supports ([details](cad/README.md)) |
 | `top400.3mf`, `bottom400.3mf` | Slicer projects for the 400-LED shell, about 23 h per half in ABS (gcode is not in git, slice these) |
 | `src/main.cpp` | Firmware: IMU, time, WiFi setup page, FastLED output |
 | `src/led_engine.c`, `src/led_engine.h` | Renderer, plain C, also builds on the host ([API](src/led_engine.md)) |

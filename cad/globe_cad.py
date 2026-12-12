@@ -1,11 +1,14 @@
-"""Build the LED globe shell in SolidCraft, as 8 printable parts.
+"""Build the LED globe shell in SolidCraft, as 16 printable parts.
 
-Reads diameter, wall thickness and hole count from BolDing.scad (through
-globe.py), writes a SolidCraft command script and runs it with
-solidcraft-cli. Hole i is LED i of the firmware, as in BolDing.scad.
+Reads diameter and hole count from BolDing.scad (through globe.py), writes
+a SolidCraft command script and runs it with solidcraft-cli. Hole i is
+LED i of the firmware, as in BolDing.scad. The wall is WALL thick, not
+the thickness in BolDing.scad.
 
-The globe is cut at the equator and along two meridians (the XZ and YZ
-planes) into 8 parts that fit an UltiMaker 2 bed:
+The globe is cut at the equator and along meridians every 45 degrees
+into 16 parts that fit an UltiMaker 2 bed. Each part spans 45 degrees of
+longitude, so laid on a meridian face no overhang is steeper than 45
+degrees and no part needs supports:
 - The equator seam weaves between the LED holes (cad/seam.py), with the
   north chain's LEDs above it and the south chain's below. The north
   half has a lip on the inside of the wall, the south half a matching
@@ -39,9 +42,10 @@ from seam import angdiff, plan_seam  # noqa: E402
 # =====================================================
 # Design values (mm). Shell size and hole count come from BolDing.scad.
 # =====================================================
+WALL = 5.0             # wall thickness (BolDing.scad has 8 mm)
 LED_HOLE_D = 5.3       # through hole for a 5 mm LED body
 SEAT_D = 6.3           # recess for the LED's base flange, from the inside
-SEAT_DEPTH = 1.2       # flange recess depth: the LED dome stands ~0.8 mm out
+SEAT_DEPTH = 1.2       # flange recess depth: the LED dome stands ~3.8 mm out
 
 LIP_W = 2.4            # lip thickness, on the inside of the wall
 LIP_H = 3.0            # lip height below the seam
@@ -53,6 +57,9 @@ MAGNET_D = 4.2         # pocket for a 4 x 4 mm magnet
 MAGNET_DEPTH = 2.1     # pocket depth in each half
 MAGNET_KEEP = 5.5      # no lip or rabbet within this radius of a magnet
 MAGNET_HOLE_CLEAR = 6.8  # magnet centre to LED hole centre, at least
+MAGNET_SKIN = 1.2      # wall left around a magnet pocket
+BOSS_H = 4.5           # boss on the inside at each magnet: height each side
+HOLE_IN = 4.0          # LED hole cutters start this far inside the wall
 
 PIN_D = 1.9            # dowel hole for 1.75 mm filament
 PIN_DEPTH = 6.0        # dowel hole depth in each part
@@ -68,9 +75,9 @@ NUM_DEPTH = 0.8
 WEDGE_L = 500.0        # size of the seam wedges, well outside the shell
 EPS = 2.0              # cutters start this far outside the faces they cut
 
-QUADRANTS = [  # name suffix, sign of x, sign of y
-    ("E", 1, 1), ("N", -1, 1), ("W", -1, -1), ("S", 1, -1),
-]
+SECTORS = 8            # parts per half, each 360 / SECTORS degrees wide
+SECTOR_NAMES = ["ENE", "NNE", "NNW", "WNW", "WSW", "SSW", "SSE", "ESE"]
+MERIDIANS = np.radians(np.arange(SECTORS) * 360.0 / SECTORS)
 COLORS = ["#d9733b", "#3b8fd9", "#e0b23a", "#4db36b"]
 
 
@@ -171,7 +178,7 @@ def choose_magnets(phi_s, z_s, dirs, r_mid, count=8, min_gap_deg=20):
     n = len(phi_s)
     ds = 2 * np.pi * r_mid / n
     k = int(round(5 / ds))
-    meridians = np.radians([0, 90, 180, 270])
+    meridians = MERIDIANS
     cands = []
     for m in range(n):
         p = phi_s[m] % (2 * np.pi)
@@ -204,7 +211,7 @@ def choose_pins(dirs, ri, R, hemisphere, n_pins):
     clear = PIN_D / 2 + SEAT_D / 2 + 0.8
     lo, hi = 14.0, 78.0
     out = []
-    for plane_lon in np.radians([0, 90, 180, 270]):
+    for plane_lon in MERIDIANS:
         cands = []
         for latd in np.arange(lo, hi, 0.5):
             lat = math.radians(latd) * hemisphere
@@ -238,29 +245,52 @@ def pin_clearance(dirs, ri, R, plane_lon, lat):
     return best
 
 
-def test_pin(dirs, ri, R, plane_lon, hemisphere):
-    """Dowel latitude on the test piece's side face: 8 to 18 mm from the
-    equator, as far from the LED holes as it gets."""
+def test_pin(dirs, ri, R, plane_lons, hemisphere):
+    """Dowel spot on one of the test piece's side faces: 6 to 20 mm from
+    the equator, as far from the LED holes as it gets.
+    Returns (plane_lon, lat)."""
     r_mid = (ri + R) / 2
-    lats = [math.asin(zz / r_mid) * hemisphere
-            for zz in np.arange(8.0, 18.0, 0.25)]
-    best = max(lats, key=lambda la: pin_clearance(dirs, ri, R, plane_lon, la))
-    if pin_clearance(dirs, ri, R, plane_lon, best) < PIN_D / 2 + SEAT_D / 2 + 0.8:
+    spots = [(pl, math.asin(zz / r_mid) * hemisphere)
+             for pl in plane_lons for zz in np.arange(6.0, 20.0, 0.25)]
+    best = max(spots, key=lambda sp: pin_clearance(dirs, ri, R, *sp))
+    if pin_clearance(dirs, ri, R, *best) < PIN_D / 2 + SEAT_D / 2 + 0.8:
         raise RuntimeError("no dowel spot on the test piece")
     return best
 
 
-def in_quadrant(p, sx, sy, margin):
+def in_sector(p, lon_a, lon_b, margin):
     """True when a point (or anything within margin of it) reaches the
-    quadrant sx*x >= 0, sy*y >= 0."""
-    return sx * p[0] > -margin and sy * p[1] > -margin
+    sector between the meridian half-planes at lon_a and lon_b (less than
+    180 degrees apart)."""
+    na = np.array([-math.sin(lon_a), math.cos(lon_a)])
+    nb = np.array([math.sin(lon_b), -math.cos(lon_b)])
+    return na @ p[:2] > -margin and nb @ p[:2] > -margin
 
 
-def number_frame(d, ri, in_north):
+def magnet_centre(mlon, mz, R):
+    """Magnet pocket axis point: MAGNET_SKIN inside the outer wall."""
+    c = geo(0, mlon, R - MAGNET_SKIN - MAGNET_D / 2)
+    c[2] = mz
+    return c
+
+
+def near_boss(p, magnets, R, margin):
+    """True when p is within margin of a magnet boss (as a vertical
+    cylinder, BOSS_H high each side of the seam)."""
+    for mlon, mz in magnets:
+        c = magnet_centre(mlon, mz, R)
+        if (np.hypot(p[0] - c[0], p[1] - c[1]) < MAGNET_D / 2 + MAGNET_SKIN
+                + margin and abs(p[2] - mz) < BOSS_H + margin):
+            return True
+    return False
+
+
+def number_frame(d, ri, in_north, flip=False):
     """Sketch plane for the number of the hole along d: on the inside of
     the wall, NUM_OFFSET away from the hole, readable from the centre with
     north up. The number goes towards the pole of the hole's own half, away
     from the equator seam; near a pole it goes towards the equator instead.
+    flip puts it on the other side of the hole.
     Returns (direction of the number centre, x_dir, y_dir)."""
     e = np.cross([0, 0, 1.0], d)
     e /= np.linalg.norm(e)
@@ -268,6 +298,8 @@ def number_frame(d, ri, in_north):
     sgn = 1.0 if in_north else -1.0
     pole_dist = ri * math.acos(min(1.0, abs(d[2])))
     if pole_dist < NUM_OFFSET + NUM_HEIGHT:
+        sgn = -sgn
+    if flip:
         sgn = -sgn
     c = unit(ri * d + sgn * NUM_OFFSET * up)
     e2 = np.cross([0, 0, 1.0], c)
@@ -282,7 +314,7 @@ def number_frame(d, ri, in_north):
 # =====================================================
 def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
     p = scad_params()
-    R, t, n = p["R"], p["thickness"], p["hole_count"]
+    R, t, n = p["R"], WALL, p["hole_count"]
     ri = R - t
     r_mid = R - t / 2
     dirs = fibonacci_points(n)
@@ -385,6 +417,25 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
             tools=[nm for part, nm in keep_names if part == "Rabbet"],
             operation="cut", name="Rabbet gaps"))
 
+    # --- magnet bosses: the wall is thinner than the magnet with skin on
+    # both sides, so each magnet gets a boss on the inside. The halves
+    # split it like the wall ---
+    boss_r = MAGNET_D / 2 + MAGNET_SKIN
+    if R - 2 * MAGNET_SKIN - MAGNET_D < ri:
+        bosses = []
+        for m, (mlon, mz) in enumerate(magnets):
+            # the axis a little further in, so the boss stays inside the
+            # outer sphere and does not touch it
+            base = magnet_centre(mlon, mz, R - 0.5)
+            base[2] = mz - BOSS_H
+            nm = f"Boss{m}"
+            add(cmd("solid.cylinder", radius=boss_r, height=2 * BOSS_H,
+                    base=base.tolist(), operation="new", body_name=nm,
+                    name=f"Magnet boss {m}"))
+            bosses.append(nm)
+        add(cmd("solid.combine", target="Shell", tools=bosses,
+                operation="join", name="Shell bosses"))
+
     # --- halves ---
     add(cmd("solid.move", bodies=["Shell"], copy=True, body_name="North",
             name="North copy"))
@@ -400,7 +451,7 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
     for half in ("North", "South"):
         tools = []
         for m, (mlon, mz) in enumerate(magnets):
-            base = geo(0, mlon, r_mid)
+            base = magnet_centre(mlon, mz, R)
             base[2] = mz - MAGNET_DEPTH
             nm = f"Mag{half}{m}"
             add(cmd("solid.cylinder", diameter=MAGNET_D,
@@ -410,43 +461,56 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
         add(cmd("solid.combine", target=half, tools=tools, operation="cut",
                 name=f"{half} magnet pockets"))
 
+    def sector_region(body, lon_a, lon_b, height):
+        far = 2 * R
+        add(cmd("sketch.create", plane="XY", name=f"{body}Sketch"))
+        add(cmd("sketch.line", closed=True, points=[
+            [0, 0], [far * math.cos(lon_a), far * math.sin(lon_a)],
+            [far * math.cos(lon_b), far * math.sin(lon_b)]]))
+        add(cmd("sketch.finish"))
+        add(cmd("solid.extrude", sketch=f"{body}Sketch", distance=height,
+                direction="symmetric", operation="new", body_name=body,
+                name=f"{body} region"))
+
     # --- parts ---
     # Each part: name, hemisphere, colour, reach(point, margin) telling
     # whether a feature at that point can touch it, its dowel spots, and the
     # turns that lay it on its print face.
     parts = []
     if not test_piece:
-        # 8 parts: each half cut into quadrants
+        # 16 parts: each half cut into sectors between the meridians. Each
+        # lies on its western meridian face, so it stands R sin(45 deg)
+        # high and no overhang is steeper than 45 degrees.
+        for k in range(SECTORS):
+            lon_a = float(MERIDIANS[k])
+            lon_b = lon_a + 2 * math.pi / SECTORS
+            sector_region(f"Sector{k}", lon_a, lon_b, 4 * R)
         for half, hs in (("North", 1), ("South", -1)):
-            for qi, (q, sx, sy) in enumerate(QUADRANTS):
-                name = f"{half}-{q}"
+            for k in range(SECTORS):
+                lon_a = float(MERIDIANS[k])
+                lon_b = lon_a + 2 * math.pi / SECTORS
+                name = f"{half}-{SECTOR_NAMES[k]}"
                 parts.append(dict(
-                    name=name, hs=hs, color=COLORS[qi],
-                    reach=lambda p_, m, sx=sx, sy=sy: in_quadrant(p_, sx, sy, m),
+                    name=name, hs=hs, color=COLORS[k % len(COLORS)],
+                    reach=lambda p_, m, a=lon_a, b=lon_b: in_sector(p_, a, b, m),
                     pins=pins[hs],
-                    lay=[([1, 0, 0], 90 if sy > 0 else -90)]))
+                    lay=[([0, 0, 1], -math.degrees(lon_a)),
+                         ([1, 0, 0], 90)]))
                 add(cmd("solid.move", bodies=[half], copy=True,
                         body_name=name, name=f"{name} copy"))
-                add(cmd("solid.box", length=2 * WEDGE_L, width=2 * WEDGE_L,
-                        height=4 * WEDGE_L, operation="intersect",
-                        targets=[name], name=f"{name} quadrant",
-                        center=[sx * WEDGE_L, sy * WEDGE_L, 0]))
+                add(cmd("solid.combine", target=name, tools=[f"Sector{k}"],
+                        operation="intersect", keep_tools=True,
+                        name=f"{name} sector"))
             add(cmd("solid.remove", bodies=[half], name=f"{half} used up"))
+        add(cmd("solid.remove", bodies=[f"Sector{k}" for k in range(SECTORS)],
+                name="Sectors used up"))
     else:
         # Test piece: a short stretch of the seam around the first magnet,
         # between two meridian planes, with a dowel hole in one side face.
         mlon = magnets[0][0]
         lon_a = mlon - math.radians(TEST_HALF_WIDTH)
         lon_b = mlon + math.radians(TEST_HALF_WIDTH)
-        far = 2 * R
-        add(cmd("sketch.create", plane="XY", name="TestRegion"))
-        add(cmd("sketch.line", closed=True, points=[
-            [0, 0], [far * math.cos(lon_a), far * math.sin(lon_a)],
-            [far * math.cos(lon_b), far * math.sin(lon_b)]]))
-        add(cmd("sketch.finish"))
-        add(cmd("solid.extrude", sketch="TestRegion", distance=2 * TEST_HALF_HEIGHT,
-                direction="symmetric", operation="new", body_name="Region",
-                name="Test region"))
+        sector_region("Region", lon_a, lon_b, 2 * TEST_HALF_HEIGHT)
 
         def reach(p_, m):
             lon_p = math.atan2(p_[1], p_[0])
@@ -455,9 +519,9 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
 
         for half, hs, qi in (("North", 1, 0), ("South", -1, 1)):
             name = f"Test-{half}"
-            spot = test_pin(dirs, ri, R, lon_a, hs)
+            spot = test_pin(dirs, ri, R, (lon_a, lon_b), hs)
             parts.append(dict(name=name, hs=hs, color=COLORS[qi], reach=reach,
-                              pins=[(lon_a, spot)],
+                              pins=[spot],
                               lay=[([0, 0, 1], -math.degrees(lon_a)),
                                    ([1, 0, 0], 90)]))
             add(cmd("body.rename", body=half, name=name))
@@ -477,16 +541,24 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
             u = dirs[i]
             if not reach(u * R, hole_r):
                 continue
-            base = ((ri - EPS) * u).tolist()
+            base = ((ri - HOLE_IN) * u).tolist()
             add(cmd("solid.cylinder", diameter=LED_HOLE_D,
-                    height=t + 2 * EPS, base=base, axis=u.tolist(),
+                    height=HOLE_IN + t + EPS, base=base, axis=u.tolist(),
                     operation="new", body_name=f"H{name}{i}"))
             add(cmd("solid.cylinder", diameter=SEAT_D,
-                    height=EPS + SEAT_DEPTH, base=base, axis=u.tolist(),
+                    height=HOLE_IN + SEAT_DEPTH, base=base, axis=u.tolist(),
                     operation="new", body_name=f"S{name}{i}"))
             tools += [f"H{name}{i}", f"S{name}{i}"]
             if numbers:
-                cdir, x_dir, y_dir = number_frame(u, ri, bool(north[i]))
+                # not on a magnet boss: there it would be buried
+                for flip in (False, True):
+                    cdir, x_dir, y_dir = number_frame(u, ri, bool(north[i]),
+                                                      flip)
+                    if not near_boss(cdir * ri, magnets, R, 5):
+                        break
+                else:
+                    log("no room for number %d" % i)
+                    continue
                 if not reach(cdir * ri, 8):
                     continue
                 o = (ri - 0.3) * cdir
