@@ -6,7 +6,7 @@ the diameter, wall thickness and hole count from `BolDing.scad` (through
 `globe.py`), so hole `i` is LED `i` of the firmware, as in the SCAD shell.
 
 ```sh
-make cad        # all features, about PARTS_TIME_FULL
+make cad        # all features, about 10 h, 20 GB RAM
 make cad-fast   # no engraved LED numbers, about 15 min, 5 GB RAM
 make cad-test   # test piece: a 60 mm stretch of the seam, about 5 min
 SOLIDCRAFT_CLI=/path/to/solidcraft-cli make cad
@@ -18,7 +18,7 @@ small wrapper script around the AppImage. The output goes to `cad/out/`:
 | File | Contents |
 |---|---|
 | `North-E.3mf` … `South-S.3mf` | The 8 parts, each lying on a meridian face (z = 0) |
-| `globe.step` | All 8 parts in place (assembled), for other CAD programs |
+| `globe.step` | All 8 parts in place (assembled), for other CAD programs (about 520 MB; SolidCraft needs `--max-file-size 2GB` to open it) |
 | `globe.sc` | The SolidCraft design, with its timeline |
 | `globe.json` | The command script that made it |
 
