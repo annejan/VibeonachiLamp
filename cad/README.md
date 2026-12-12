@@ -9,10 +9,16 @@ hole `i` is LED `i` of the firmware, as in the SCAD shell. The wall is 5 mm
 
 ```sh
 make cad        # all features, about PARTS_TIME_FULL
-make cad-fast   # no engraved LED numbers, about 10 min, 5 GB RAM
+make cad-fast   # no engraved LED numbers, about 5 min, 15 GB RAM
 make cad-test   # test piece: a 60 mm stretch of the seam, about 3 min
 SOLIDCRAFT_CLI=/path/to/solidcraft-cli make cad
+make cad CAD_JOBS=4   # fewer processes side by side: slower, less RAM
 ```
+
+SolidCraft models on one CPU core, and the GPU does not help: it only
+renders. So the build runs `CAD_JOBS` (default 8) `solidcraft-cli`
+processes side by side. Each one makes the shared shell, seam and halves,
+then only its own parts.
 
 `SOLIDCRAFT_CLI` is the command that starts `solidcraft-cli`; it can be a
 small wrapper script around the AppImage. The output goes to `cad/out/`:
@@ -20,9 +26,10 @@ small wrapper script around the AppImage. The output goes to `cad/out/`:
 | File | Contents |
 |---|---|
 | `North-ENE.3mf` … `South-ESE.3mf` | The 16 parts, each lying on a meridian face (z = 0) |
-| `globe.step` | All 16 parts in place (assembled), for other CAD programs (more than 512 MB; SolidCraft needs `--max-file-size 2GB` to open it) |
-| `globe.sc` | The SolidCraft design, with its timeline |
-| `globe.json` | The command script that made it |
+| `North-ENE.step` … `South-ESE.step` | The same parts in place (assembled), for other CAD programs |
+| `globe-1.sc` … | The SolidCraft design of each job, with its timeline |
+| `globe-1.json` … | The command script of each job |
+| `globe.result.json` | Volume and bounding box of each part |
 
 ## The parts
 

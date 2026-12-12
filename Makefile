@@ -29,13 +29,15 @@ build/test_led_engine: test/host/test_led_engine.c src/led_engine.c src/led_engi
 
 # Printable globe parts from BolDing.scad's size and hole count, built with
 # SolidCraft (cad/README.md). Set SOLIDCRAFT_CLI if solidcraft-cli is not on PATH.
+# CAD_JOBS solidcraft-cli processes run side by side, each making some parts.
 PYTHON ?= python3
+CAD_JOBS ?= 8
 cad:
-	$(PYTHON) cad/globe_cad.py
+	$(PYTHON) cad/globe_cad.py --jobs $(CAD_JOBS)
 
 # The same without the engraved LED numbers: builds much faster
 cad-fast:
-	$(PYTHON) cad/globe_cad.py --no-numbers
+	$(PYTHON) cad/globe_cad.py --no-numbers --jobs $(CAD_JOBS)
 
 # A short stretch of the seam, to test LED, magnet, dowel and lip fit
 cad-test:

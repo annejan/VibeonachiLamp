@@ -17,7 +17,8 @@ degrees and no part needs supports:
   line the parts up. A hole on a meridian seam is whole again once glued.
 
 Usage:
-  python cad/globe_cad.py [--no-numbers] [--script-only] [--out-dir DIR]
+  python cad/globe_cad.py [--no-numbers] [--jobs N] [--script-only]
+                          [--out-dir DIR]
   SOLIDCRAFT_CLI=/path/to/solidcraft-cli python cad/globe_cad.py
 """
 import argparse
@@ -312,7 +313,9 @@ def number_frame(d, ri, in_north, flip=False):
 # =====================================================
 # Command script
 # =====================================================
-def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
+def build_script(numbers=True, export_dir=None, test_piece=False, only=None,
+                 log=print):
+    """The command script. only: names of the parts to make (all if None)."""
     p = scad_params()
     R, t, n = p["R"], WALL, p["hole_count"]
     ri = R - t
@@ -481,12 +484,16 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
         # 16 parts: each half cut into sectors between the meridians. Each
         # lies on its western meridian face, so it stands R sin(45 deg)
         # high and no overhang is steeper than 45 degrees.
-        for k in range(SECTORS):
+        wanted = [(half, k) for half in ("North", "South")
+                  for k in range(SECTORS)
+                  if only is None or f"{half}-{SECTOR_NAMES[k]}" in only]
+        sectors = sorted({k for _, k in wanted})
+        for k in sectors:
             lon_a = float(MERIDIANS[k])
             lon_b = lon_a + 2 * math.pi / SECTORS
             sector_region(f"Sector{k}", lon_a, lon_b, 4 * R)
         for half, hs in (("North", 1), ("South", -1)):
-            for k in range(SECTORS):
+            for k in sorted(k for h, k in wanted if h == half):
                 lon_a = float(MERIDIANS[k])
                 lon_b = lon_a + 2 * math.pi / SECTORS
                 name = f"{half}-{SECTOR_NAMES[k]}"
@@ -502,7 +509,7 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
                         operation="intersect", keep_tools=True,
                         name=f"{name} sector"))
             add(cmd("solid.remove", bodies=[half], name=f"{half} used up"))
-        add(cmd("solid.remove", bodies=[f"Sector{k}" for k in range(SECTORS)],
+        add(cmd("solid.remove", bodies=[f"Sector{k}" for k in sectors],
                 name="Sectors used up"))
     else:
         # Test piece: a short stretch of the seam around the first magnet,
@@ -595,8 +602,10 @@ def build_script(numbers=True, export_dir=None, test_piece=False, log=print):
 
     if export_dir:
         export_dir = Path(export_dir)
-        stem = "test" if test_piece else "globe"
-        add(cmd("file.export", path=str(export_dir / f"{stem}.step")))
+        # each part in place (assembled), for other CAD programs
+        for part in parts:
+            add(cmd("file.export", bodies=[part["name"]],
+                    path=str(export_dir / f"{part['name']}.step")))
         # Each part lies on a meridian face: turn it so that face is on the
         # bed (z = 0) and the part stands above it.
         for part in parts:
@@ -619,6 +628,37 @@ def find_cli():
     raise SystemExit("solidcraft-cli not found: set SOLIDCRAFT_CLI")
 
 
+def part_names():
+    return [f"{half}-{q}" for half in ("North", "South") for q in SECTOR_NAMES]
+
+
+def run_jobs(cli, out, scripts):
+    """Run the scripts side by side, one solidcraft-cli each. Returns the
+    exit codes and merges the result files into globe.result.json."""
+    procs = []
+    for spath in scripts:
+        stem = spath.stem
+        log = open(out / f"{stem}.log", "w")
+        procs.append((stem, time.time(), log, subprocess.Popen(
+            cli + ["run", str(spath), "--save", str(out / f"{stem}.sc"),
+                   "--json-out", str(out / f"{stem}.result.json")],
+            stdout=log, stderr=subprocess.STDOUT)))
+    codes = []
+    for stem, t0, log, proc in procs:
+        codes.append(proc.wait())
+        log.close()
+        print("%s: %.0f s, exit %d" % (stem, time.time() - t0, codes[-1]),
+              flush=True)
+    bodies = []
+    for spath in scripts:
+        rpath = out / f"{spath.stem}.result.json"
+        if rpath.exists():
+            bodies += json.loads(rpath.read_text()).get("bodies", [])
+    (out / "globe.result.json").write_text(json.dumps({"bodies": bodies},
+                                                      indent=1))
+    return codes
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--out-dir", default=str(HERE / "out"))
@@ -627,27 +667,47 @@ def main():
     ap.add_argument("--test-piece", action="store_true",
                     help="only a short stretch of the seam, to test the "
                          "fit of LEDs, magnets, dowels and lip")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="run this many solidcraft-cli processes side by "
+                         "side, each making some of the parts")
     ap.add_argument("--script-only", action="store_true",
                     help="write the command script, do not run it")
     args = ap.parse_args()
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    script, parts = build_script(numbers=not args.no_numbers,
-                                 export_dir=out.resolve(),
-                                 test_piece=args.test_piece)
-    stem = "test" if args.test_piece else "globe"
-    spath = out / f"{stem}.json"
-    spath.write_text(json.dumps(script))
-    print("script: %s (%d commands)" % (spath, len(script["commands"])))
+    jobs = 1 if args.test_piece else max(1, min(args.jobs, 2 * SECTORS))
+    if jobs == 1:
+        groups = [None]
+        stems = ["test" if args.test_piece else "globe"]
+    else:
+        names = part_names()
+        groups = [names[j::jobs] for j in range(jobs)]
+        stems = [f"globe-{j + 1}" for j in range(jobs)]
+    scripts = []
+    for group, stem in zip(groups, stems):
+        script, parts = build_script(numbers=not args.no_numbers,
+                                     export_dir=out.resolve(),
+                                     test_piece=args.test_piece, only=group,
+                                     log=print if not scripts else
+                                     (lambda *a: None))
+        spath = out / f"{stem}.json"
+        spath.write_text(json.dumps(script))
+        print("script: %s (%d commands: %s)"
+              % (spath, len(script["commands"]), ", ".join(parts)))
+        scripts.append(spath)
     if args.script_only:
         return
     cli = find_cli()
     t0 = time.time()
-    res = subprocess.run(cli + ["run", str(spath), "--save",
-                                str(out / f"{stem}.sc"), "--json-out",
-                                str(out / f"{stem}.result.json")])
-    print("build took %.0f s, exit %d" % (time.time() - t0, res.returncode))
-    sys.exit(res.returncode)
+    if jobs == 1:
+        stem = stems[0]
+        code = subprocess.run(cli + [
+            "run", str(scripts[0]), "--save", str(out / f"{stem}.sc"),
+            "--json-out", str(out / f"{stem}.result.json")]).returncode
+    else:
+        code = max(run_jobs(cli, out, scripts))
+    print("build took %.0f s, exit %d" % (time.time() - t0, code))
+    sys.exit(code)
 
 
 if __name__ == "__main__":
